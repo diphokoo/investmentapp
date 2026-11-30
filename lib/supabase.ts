@@ -140,7 +140,7 @@ async function rotateSession(): Promise<StoredAuthSession> {
   }
 }
 
-async function getValidAccessToken(): Promise<string> {
+export async function getValidAccessToken(): Promise<string> {
   const session = await loadSession();
   if (!session) throw new Error('You are not signed in.');
   if (session.access_expires_at <= Date.now() + 60_000) {
@@ -618,6 +618,63 @@ export async function fetchEmployers(): Promise<Employer[]> {
   return (data ?? []) as Employer[];
 }
 
+export interface EmploymentRequestResult {
+  success?: boolean;
+  error?: string;
+  message?: string;
+  request_id?: string;
+  status?: string;
+  roster_match?: boolean;
+  employee_confirmation_required?: boolean;
+}
+
+export interface EmploymentConfirmationResult {
+  success?: boolean;
+  error?: string;
+  message?: string;
+  request_id?: string;
+  status?: string;
+  employee_confirmed?: boolean;
+  employer_representatives_notified?: boolean;
+  platform_review_required?: boolean;
+}
+
+/** Submit the selected employer and employee number using the existing customer session. */
+export async function submitEmploymentRequest(
+  employerId: string,
+  employeeNumber: string,
+): Promise<EmploymentRequestResult> {
+  const accessToken = await getValidAccessToken();
+  const { data, error } = await supabase.rpc('submit_employment_request', {
+    p_access_token: accessToken,
+    p_employer_id: employerId,
+    p_employee_number: employeeNumber.trim() || null,
+  });
+  if (error) throw new Error(error.message);
+  const result = data as EmploymentRequestResult;
+  if (!result?.success || !result.request_id) {
+    throw new Error(result?.error ?? result?.message ?? 'Could not submit employment details.');
+  }
+  return result;
+}
+
+/** Confirm the employee's submitted details. Employer verification remains a separate step. */
+export async function confirmEmploymentRequest(
+  requestId: string,
+): Promise<EmploymentConfirmationResult> {
+  const accessToken = await getValidAccessToken();
+  const { data, error } = await supabase.rpc('confirm_employment_request', {
+    p_access_token: accessToken,
+    p_request_id: requestId,
+  });
+  if (error) throw new Error(error.message);
+  const result = data as EmploymentConfirmationResult;
+  if (!result?.success) {
+    throw new Error(result?.error ?? result?.message ?? 'Could not confirm employment details.');
+  }
+  return result;
+}
+
 export interface StagedDocument {
   documentType: DocumentType;
   fileUri: string;
@@ -671,8 +728,7 @@ export async function uploadStagedDocument(params: {
 }
 
 export async function submitLoanApplication(params: {
-  userId: string;
-  employerId: string;
+  userId: string; // Used only to place uploaded files in the customer's storage folder.
   requestedAmount: number;
   totalRepayable: number;
   interestRateBps: number;
@@ -680,9 +736,6 @@ export async function submitLoanApplication(params: {
   dueDate: string;
   purpose: string;
   isGreenLoan: boolean;
-  employeeNumber: string;
-  monthlySalary: number;
-  payDay: number;
   signature: string;
   consents: ConsentRecord[];
   stagedDocs: StagedDocument[];
@@ -710,11 +763,11 @@ export async function submitLoanApplication(params: {
 
   params.onProgress?.('Saving application…');
 
-  // SECURITY TODO: this legacy RPC trusts p_user_id. It must validate the
-  // custom access token and derive the customer ID inside the database.
+  // The database validates this custom session token and derives the
+  // customer, employer and employment details from the authenticated user.
+  const accessToken = await getValidAccessToken();
   const { data, error } = await supabase.rpc('submit_loan_application', {
-    p_user_id: params.userId,
-    p_employer_id: params.employerId,
+    p_access_token: accessToken,
     p_requested_amount: params.requestedAmount,
     p_total_repayable: params.totalRepayable,
     p_interest_rate_bps: params.interestRateBps,
@@ -722,9 +775,6 @@ export async function submitLoanApplication(params: {
     p_due_date: params.dueDate,
     p_purpose: params.purpose,
     p_is_green_loan: params.isGreenLoan,
-    p_employee_number: params.employeeNumber,
-    p_monthly_salary: params.monthlySalary,
-    p_pay_day: params.payDay,
     p_signature: params.signature,
     p_consents: params.consents,
     p_documents: uploadedDocs,

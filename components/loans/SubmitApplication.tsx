@@ -1,13 +1,13 @@
+import { useAuth } from '@/lib/auth-context';
+import { StagedDocument, submitLoanApplication } from '@/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { LoanDetails } from './LoanCalculator';
 import { Company } from './CompanySelector';
-import { EmployeeDetails } from './EmployeeDetailsForm';
 import { ConsentData } from './ConsentSection';
-import { StagedDocument, submitLoanApplication } from '@/lib/supabase';
-import { useAuth } from '@/lib/auth-context';
+import { EmployeeDetails } from './EmployeeDetailsForm';
+import { LoanDetails } from './LoanCalculator';
 
 interface Props {
   company:         Company;
@@ -49,7 +49,6 @@ export default function SubmitApplication({
     try {
       const id = await submitLoanApplication({
         userId:          user.id,
-        employerId:      company.id,
         requestedAmount: Math.round(loanDetails.amount * 100),
         totalRepayable:  Math.round(loanDetails.totalRepayment * 100),
         interestRateBps: Math.round(loanDetails.interestRate * 100),
@@ -57,9 +56,6 @@ export default function SubmitApplication({
         dueDate:         displayDateToISO(loanDetails.dueDate),
         purpose:         loanDetails.isGreenLoan ? 'green_loan' : 'personal',
         isGreenLoan:     loanDetails.isGreenLoan,
-        employeeNumber:  employeeDetails.staffNumber,
-        monthlySalary:   Math.round(Number(employeeDetails.monthlySalary) * 100),
-        payDay:          Number(employeeDetails.payDay),
         signature:       consentData.signature,
         consents:        consentData.consents,
         stagedDocs,
