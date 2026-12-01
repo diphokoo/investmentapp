@@ -78,6 +78,26 @@ export type EmployerDashboardData = {
   }[];
 };
 
+
+export type EmployerPortfolioSummary = {
+  total_employers: number; employee_count: number; pending_verifications: number;
+  new_loan_applications: number; approved_applications: number; active_loans: number;
+  total_outstanding: number; overdue_balance: number; overdue_repayments: number;
+};
+export type EmployerPortfolioEmployer = {
+  id: string; name: string; employee_count: number; pending_verifications: number;
+  new_loan_applications: number; approved_applications: number; active_loans: number;
+  outstanding_balance: number; overdue_balance: number; overdue_repayments: number;
+};
+export type EmployerPortfolioNotification = {
+  id: string; type: 'employment' | 'loan' | 'overdue'; employer_id: string;
+  employer_name: string; title: string; message: string; created_at: string;
+};
+export type EmployerPortfolioData = {
+  success: boolean; is_global_admin: true; portfolio: EmployerPortfolioSummary;
+  employer_summaries: EmployerPortfolioEmployer[]; notifications: EmployerPortfolioNotification[];
+};
+
 export type PayrollBatchResult = {
   success: boolean;
   batch_id: string;
@@ -148,41 +168,20 @@ async function rpc<T>(
  * - Can load any active company by passing its ID.
  * - Can load the default company when no ID is supplied.
  */
-export async function getEmployerDashboard(employerId?: string) {
-  try {
-    const token = await getValidAccessToken();
-
-    // TEMPORARY SESSION DIAGNOSTIC
-    const { data: diagnosticData, error: diagnosticError } =
-      await supabase.rpc('debug_employer_session', {
-        p_access_token: token,
-      });
-
-    console.log(
-      'Employer session diagnostic:',
-      diagnosticData,
-      diagnosticError
-    );
-
-    // EXISTING DASHBOARD REQUEST
-    const { data, error } = await supabase.rpc(
-      'get_employer_dashboard',
-      {
-        p_access_token: token,
-        p_employer_id: employerId || null,
-      }
-    );
-
-    if (error) throw error;
-
-    return data;
-  } catch (error) {
-    console.error('getEmployerDashboard error:', error);
-    throw error;
-  }
+export async function getEmployerDashboard(
+  employerId?: string
+): Promise<EmployerDashboardData> {
+  return rpc<EmployerDashboardData>('get_employer_dashboard', {
+    p_employer_id: employerId || null,
+  });
 }
 
-// -------------------------------------------------- 
+/** Loads cross-company totals. Backend requires an active global access grant. */
+export async function getEmployerPortfolio(): Promise<EmployerPortfolioData> {
+  return rpc<EmployerPortfolioData>('get_employer_portfolio');
+}
+
+// --------------------------------------------------
 // EMPLOYMENT VERIFICATION
 // --------------------------------------------------
 

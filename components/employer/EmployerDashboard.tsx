@@ -1,8 +1,8 @@
 import { useAuth } from '@/lib/auth-context';
 import {
   createEmployerPayrollBatch,
-  EmployerDashboardData,
-  getEmployerDashboard, reviewEmploymentRequest,
+  EmployerDashboardData, EmployerPortfolioData,
+  getEmployerDashboard, getEmployerPortfolio, reviewEmploymentRequest,
   submitEmployerPayrollBatch,
 } from '@/lib/employer';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -21,6 +21,7 @@ export default function EmployerDashboard({ onLogout }: { onLogout: () => void }
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [data, setData] = useState<EmployerDashboardData | null>(null);
+  const [portfolio, setPortfolio] = useState<EmployerPortfolioData | null>(null);
   // Global-access users choose a working employer for this app session/day.
   const [selectedEmployerId, setSelectedEmployerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,7 +38,12 @@ export default function EmployerDashboard({ onLogout }: { onLogout: () => void }
 
   const load = useCallback(async (quiet = false, employerId?: string | null) => {
     if (!quiet) setLoading(true);
-    try { setData(await getEmployerDashboard(employerId || undefined)); }
+    try {
+      const dashboard = await getEmployerDashboard(employerId || undefined);
+      setData(dashboard);
+      if (dashboard.is_global_admin && !employerId) setPortfolio(await getEmployerPortfolio());
+      else setPortfolio(null);
+    }
     catch (e: any) { Alert.alert('Unable to load employer dashboard', e.message || 'Please try again.'); }
     finally { setLoading(false); setRefreshing(false); }
   }, []);
@@ -73,6 +79,7 @@ export default function EmployerDashboard({ onLogout }: { onLogout: () => void }
   const changeEmployer = () => {
     setSelectedEmployerId(null);
     setData(null);
+    setPortfolio(null);
     setTab('overview');
     void load(false);
   };
@@ -84,21 +91,50 @@ export default function EmployerDashboard({ onLogout }: { onLogout: () => void }
   if (loading && !data) return <SafeAreaView style={s.center}><ActivityIndicator size="large" color="#14532d"/><Text style={s.muted}>Loading employer workspace…</Text></SafeAreaView>;
   if (!data) return <SafeAreaView style={s.center}><Text style={s.title}>Employer dashboard unavailable</Text><Pressable style={s.primary} onPress={() => void load(false, selectedEmployerId)}><Text style={s.primaryText}>Try again</Text></Pressable></SafeAreaView>;
 
+  // Declare render helpers before either conditional render path uses them.
+  function card(label: string, value: string | number, sub?: string) {
+    return <View style={s.metric} key={label}><Text style={s.metricLabel}>{label}</Text><Text style={s.metricValue}>{value}</Text>{!!sub && <Text style={s.muted}>{sub}</Text>}</View>;
+  }
+  function person(name: string, meta: string, status: string) {
+    return <View style={s.person}><View style={{flex:1}}><Text style={s.rowTitle}>{name}</Text><Text style={s.muted}>{meta}</Text></View><Text style={s.status}>{status.replaceAll('_',' ')}</Text></View>;
+  }
+
   // Obi's global account must explicitly choose the company being worked on.
   if (data.is_global_admin && !selectedEmployerId) return <SafeAreaView style={s.safe}>
     <View style={s.header}><View style={{flex:1}}><Text style={s.brand}>ZARI EMPLOYER</Text><Text style={s.headerTitle}>Choose an employer</Text><Text style={s.muted}>Select the company you want to work on today.</Text><Text style={s.muted}>Signed in as {user?.first_name || user?.email}</Text></View><Pressable onPress={onLogout}><Text style={s.logout}>Log out</Text></Pressable></View>
     <ScrollView contentContainerStyle={s.employerPicker}>
-      <Text style={s.sectionTitle}>Active employers ({data.employers.length})</Text>
-      {data.employers.map(employer => <Pressable key={employer.id} style={s.employerOption} onPress={() => void chooseEmployer(employer.id)}>
-        <View style={{flex:1}}><Text style={s.rowTitle}>{employer.name}</Text><Text style={s.muted}>Open employer workspace</Text></View>
-        <Text style={s.chooseText}>Select →</Text>
-      </Pressable>)}
+      {portfolio && <><Text style={s.sectionTitle}>Zari portfolio overview</Text>
+        <View style={s.metrics}>
+          {card('Active employers', portfolio.portfolio.total_employers)}
+          {card('Employees', portfolio.portfolio.employee_count)}
+          {card('Pending verifications', portfolio.portfolio.pending_verifications)}
+          {card('New loan applications', portfolio.portfolio.new_loan_applications)}
+          {card('Approved applications', portfolio.portfolio.approved_applications)}
+          {card('Active loans', portfolio.portfolio.active_loans)}
+          {card('Total outstanding', money(portfolio.portfolio.total_outstanding))}
+          {card('Overdue loan balance', money(portfolio.portfolio.overdue_balance))}
+          {card('Overdue repayments', money(portfolio.portfolio.overdue_repayments))}
+        </View>
+        <Text style={s.sectionTitle}>Notifications ({portfolio.notifications.length})</Text>
+        {portfolio.notifications.slice(0,8).map(n=><View key={n.id} style={s.actionCard}>
+          <Text style={s.rowTitle}>{n.title} · {n.employer_name}</Text><Text style={s.muted}>{n.message} · {dateLabel(n.created_at)}</Text>
+        </View>)}
+        {!portfolio.notifications.length && <Text style={s.empty}>No pending notifications across active employers.</Text>}
+      </>}
+      {!portfolio && <Text style={s.muted}>Loading portfolio totals…</Text>}
+      <Text style={s.sectionTitle}>Select an active employer ({data.employers.length})</Text>
+      {data.employers.map(employer => {
+        const summary = portfolio?.employer_summaries.find(item => item.id === employer.id);
+        return <Pressable key={employer.id} style={s.employerOption} onPress={() => void chooseEmployer(employer.id)}>
+          <View style={{flex:1}}><Text style={s.rowTitle}>{employer.name}</Text>
+            <Text style={s.muted}>{summary ? `${summary.employee_count} employees · ${summary.new_loan_applications} new applications · ${summary.pending_verifications} pending approvals` : 'Open employer workspace'}</Text>
+            {summary && <Text style={s.amount}>{money(summary.outstanding_balance)} outstanding · {money(summary.overdue_balance)} overdue</Text>}
+          </View><Text style={s.chooseText}>Select →</Text>
+        </Pressable>;
+      })}
       {!data.employers.length && <Text style={s.empty}>No active employers are available.</Text>}
     </ScrollView>
   </SafeAreaView>;
-
-  const card = (label: string, value: string | number, sub?: string) => <View style={s.metric} key={label}><Text style={s.metricLabel}>{label}</Text><Text style={s.metricValue}>{value}</Text>{!!sub && <Text style={s.muted}>{sub}</Text>}</View>;
-  const person = (name: string, meta: string, status: string) => <View style={s.person}><View style={{flex:1}}><Text style={s.rowTitle}>{name}</Text><Text style={s.muted}>{meta}</Text></View><Text style={s.status}>{status.replaceAll('_',' ')}</Text></View>;
 
   return <SafeAreaView style={s.safe}>
     <View style={s.header}><View style={{flex:1}}><Text style={s.brand}>ZARI EMPLOYER</Text><Text style={s.headerTitle}>{heading}</Text><Text style={s.muted}>Signed in as {user?.first_name || user?.email}</Text></View><View style={s.headerActions}>{data.is_global_admin && <Pressable onPress={changeEmployer}><Text style={s.changeEmployer}>Change employer</Text></Pressable>}<Pressable onPress={onLogout}><Text style={s.logout}>Log out</Text></Pressable></View></View>
@@ -145,5 +181,5 @@ export default function EmployerDashboard({ onLogout }: { onLogout: () => void }
 }
 
 const s=StyleSheet.create({
- safe:{flex:1,backgroundColor:'#f6f8f6'},employerPicker:{paddingHorizontal:17,paddingTop:17,paddingBottom:30},employerOption:{backgroundColor:'#fff',padding:16,borderRadius:13,borderWidth:1,borderColor:'#e7ece7',marginBottom:10,flexDirection:'row',alignItems:'center',gap:12},chooseText:{color:'#14532d',fontWeight:'800'},headerActions:{alignItems:'flex-end',gap:10},changeEmployer:{color:'#14532d',fontWeight:'700',fontSize:12},center:{flex:1,alignItems:'center',justifyContent:'center',gap:12,backgroundColor:'#f6f8f6'},header:{backgroundColor:'#fff',paddingHorizontal:20,paddingVertical:17,flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:'#e5e9e5'},brand:{fontSize:11,fontWeight:'800',letterSpacing:1.5,color:'#14532d'},headerTitle:{fontSize:23,fontWeight:'800',color:'#15251a',marginTop:3},logout:{color:'#14532d',fontWeight:'700'},tabs:{paddingHorizontal:12,paddingVertical:10,gap:8,backgroundColor:'#fff'},tab:{paddingHorizontal:15,paddingVertical:10,borderRadius:22,backgroundColor:'#f0f3f0'},tabActive:{backgroundColor:'#14532d'},tabText:{fontSize:13,color:'#46534a',fontWeight:'600'},tabTextActive:{color:'#fff'},body:{padding:17},sectionTitle:{fontSize:19,fontWeight:'800',color:'#17251b',marginTop:8,marginBottom:13},metrics:{flexDirection:'row',flexWrap:'wrap',gap:10},metric:{width:'48%',flexGrow:1,backgroundColor:'#fff',borderRadius:14,padding:15,borderWidth:1,borderColor:'#e8ede8'},metricLabel:{fontSize:12,color:'#68746b',fontWeight:'600'},metricValue:{fontSize:21,fontWeight:'800',color:'#14532d',marginTop:7},muted:{fontSize:12,color:'#6d786f',marginTop:4,lineHeight:18},actionCard:{backgroundColor:'#fff',padding:16,borderRadius:13,borderWidth:1,borderColor:'#e7ece7',marginBottom:10},rowTitle:{fontSize:15,fontWeight:'700',color:'#1b2b20'},person:{backgroundColor:'#fff',padding:15,borderRadius:12,borderWidth:1,borderColor:'#e8ede8',marginBottom:9,flexDirection:'row',alignItems:'center',gap:10},status:{fontSize:11,fontWeight:'700',color:'#14532d',backgroundColor:'#e8f3eb',paddingHorizontal:9,paddingVertical:6,borderRadius:12,textTransform:'capitalize',overflow:'hidden'},request:{backgroundColor:'#fff',padding:15,borderRadius:12,borderWidth:1,borderColor:'#e8ede8',marginTop:10},buttons:{flexDirection:'row',gap:8,marginTop:13,flexWrap:'wrap'},smallPrimary:{backgroundColor:'#14532d',paddingHorizontal:14,paddingVertical:10,borderRadius:8},smallOutline:{borderWidth:1,borderColor:'#14532d',paddingHorizontal:14,paddingVertical:10,borderRadius:8},primary:{backgroundColor:'#14532d',padding:14,borderRadius:10,alignItems:'center',marginVertical:12},primaryText:{color:'#fff',fontWeight:'700'},outlineText:{color:'#14532d',fontWeight:'700'},empty:{padding:20,textAlign:'center',color:'#748078',backgroundColor:'#fff',borderRadius:12,marginTop:10},amount:{fontSize:14,fontWeight:'800',color:'#14532d',marginTop:6},label:{fontSize:12,fontWeight:'700',color:'#435047',marginTop:12,marginBottom:5},input:{backgroundColor:'#fff',borderWidth:1,borderColor:'#dce4dc',borderRadius:9,paddingHorizontal:12,paddingVertical:11,color:'#1b2b20'},modalBackdrop:{flex:1,backgroundColor:'rgba(0,0,0,.45)',justifyContent:'center',padding:22},modal:{backgroundColor:'#fff',borderRadius:16,padding:18},title:{fontSize:20,fontWeight:'800',color:'#17251b'}
+ safe:{flex:1,backgroundColor:'#f6f8f6'},employerPicker:{paddingHorizontal:17,paddingTop:17,paddingBottom:30},employerOption:{backgroundColor:'#fff',padding:16,borderRadius:13,borderWidth:1,borderColor:'#e7ece7',marginBottom:10,flexDirection:'row',alignItems:'center',gap:12},chooseText:{color:'#14532d',fontWeight:'800'},headerActions:{alignItems:'flex-end',gap:10},changeEmployer:{color:'#14532d',fontWeight:'700',fontSize:12},center:{flex:1,alignItems:'center',justifyContent:'center',gap:12,backgroundColor:'#f6f8f6'},header:{backgroundColor:'#fff',paddingHorizontal:20,paddingVertical:17,flexDirection:'row',alignItems:'center',borderBottomWidth:1,borderColor:'#e5e9e5'},brand:{fontSize:11,fontWeight:'800',letterSpacing:1.5,color:'#14532d'},headerTitle:{fontSize:23,fontWeight:'800',color:'#15251a',marginTop:3},logout:{color:'#14532d',fontWeight:'700'},tabs:{paddingHorizontal:17,paddingVertical:10,gap:8,backgroundColor:'#fff'},tab:{paddingHorizontal:12,paddingVertical:10,borderRadius:22,backgroundColor:'#f0f3f0'},tabActive:{backgroundColor:'#14532d'},tabText:{fontSize:13,color:'#46534a',fontWeight:'600'},tabTextActive:{color:'#fff'},body:{padding:17},sectionTitle:{fontSize:19,fontWeight:'800',color:'#17251b',marginTop:8,marginBottom:13},metrics:{flexDirection:'row',flexWrap:'wrap',gap:10},metric:{width:'48%',flexGrow:1,backgroundColor:'#fff',borderRadius:14,padding:15,borderWidth:1,borderColor:'#e8ede8'},metricLabel:{fontSize:12,color:'#68746b',fontWeight:'600'},metricValue:{fontSize:21,fontWeight:'800',color:'#14532d',marginTop:7},muted:{fontSize:12,color:'#6d786f',marginTop:4,lineHeight:18},actionCard:{backgroundColor:'#fff',padding:16,borderRadius:13,borderWidth:1,borderColor:'#e7ece7',marginBottom:10},rowTitle:{fontSize:15,fontWeight:'700',color:'#1b2b20'},person:{backgroundColor:'#fff',padding:15,borderRadius:12,borderWidth:1,borderColor:'#e8ede8',marginBottom:9,flexDirection:'row',alignItems:'center',gap:10},status:{fontSize:11,fontWeight:'700',color:'#14532d',backgroundColor:'#e8f3eb',paddingHorizontal:9,paddingVertical:6,borderRadius:12,textTransform:'capitalize',overflow:'hidden'},request:{backgroundColor:'#fff',padding:15,borderRadius:12,borderWidth:1,borderColor:'#e8ede8',marginTop:10},buttons:{flexDirection:'row',gap:8,marginTop:13,flexWrap:'wrap'},smallPrimary:{backgroundColor:'#14532d',paddingHorizontal:14,paddingVertical:10,borderRadius:8},smallOutline:{borderWidth:1,borderColor:'#14532d',paddingHorizontal:14,paddingVertical:10,borderRadius:8},primary:{backgroundColor:'#14532d',padding:14,borderRadius:10,alignItems:'center',marginVertical:12},primaryText:{color:'#fff',fontWeight:'700'},outlineText:{color:'#14532d',fontWeight:'700'},empty:{padding:20,textAlign:'center',color:'#748078',backgroundColor:'#fff',borderRadius:12,marginTop:10},amount:{fontSize:14,fontWeight:'800',color:'#14532d',marginTop:6},label:{fontSize:12,fontWeight:'700',color:'#435047',marginTop:12,marginBottom:5},input:{backgroundColor:'#fff',borderWidth:1,borderColor:'#dce4dc',borderRadius:9,paddingHorizontal:12,paddingVertical:11,color:'#1b2b20'},modalBackdrop:{flex:1,backgroundColor:'rgba(0,0,0,.45)',justifyContent:'center',padding:22},modal:{backgroundColor:'#fff',borderRadius:16,padding:18},title:{fontSize:20,fontWeight:'800',color:'#17251b'}
 });
