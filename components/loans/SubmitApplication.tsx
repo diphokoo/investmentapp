@@ -49,6 +49,7 @@ export default function SubmitApplication({
     try {
       const id = await submitLoanApplication({
         userId:          user.id,
+        employerId:      company.id,
         requestedAmount: Math.round(loanDetails.amount * 100),
         totalRepayable:  Math.round(loanDetails.totalRepayment * 100),
         interestRateBps: Math.round(loanDetails.interestRate * 100),
@@ -56,6 +57,9 @@ export default function SubmitApplication({
         dueDate:         displayDateToISO(loanDetails.dueDate),
         purpose:         loanDetails.isGreenLoan ? 'green_loan' : 'personal',
         isGreenLoan:     loanDetails.isGreenLoan,
+        employeeNumber:  employeeDetails.staffNumber,
+        monthlySalary:   Math.round(Number(employeeDetails.monthlySalary) * 100),
+        payDay:          Number(employeeDetails.payDay),
         signature:       consentData.signature,
         consents:        consentData.consents,
         stagedDocs,
