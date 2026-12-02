@@ -1018,7 +1018,7 @@ export async function submitLoanApplication(params: {
   consents: ConsentRecord[];
   stagedDocs: StagedDocument[];
   onProgress?: (msg: string) => void;
-}): Promise<string> {
+}): Promise<{ loanId: string; loanReference: string }> {
   const employeeNumber = params.employeeNumber.trim();
   const monthlySalary = Number(params.monthlySalary);
   const payDay = Number(params.payDay);
@@ -1074,7 +1074,7 @@ export async function submitLoanApplication(params: {
     // customer and employer from that authenticated session.
     // Employee details are submitted from the loan application form.
     const { data, error } = await supabase.rpc(
-      'submit_loan_application',
+      'submit_loan_application_with_reference',
       {
         p_access_token: accessToken,
         p_requested_amount: params.requestedAmount,
@@ -1103,13 +1103,27 @@ export async function submitLoanApplication(params: {
       throw new Error(error.message);
     }
 
-    if (!data) {
+    const result = data as {
+      loan_id?: string;
+      loan_reference?: string;
+    } | null;
+
+    if (
+      !result ||
+      typeof result.loan_id !== 'string' ||
+      !result.loan_id ||
+      typeof result.loan_reference !== 'string' ||
+      !/^Z\d{7}$/.test(result.loan_reference)
+    ) {
       throw new Error(
-        'The server did not return a loan application reference.',
+        'The server did not return a valid loan ID and reference number.',
       );
     }
 
-    return data as string;
+    return {
+      loanId: result.loan_id,
+      loanReference: result.loan_reference,
+    };
   } catch (err) {
     // Remove all documents uploaded for this failed application.
     if (uploadedPaths.length > 0) {

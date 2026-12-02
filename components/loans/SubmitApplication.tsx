@@ -54,7 +54,7 @@ export default function SubmitApplication({
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState('');
   const [success, setSuccess] = useState(false);
-  const [loanId, setLoanId] = useState('');
+  const [loanReference, setLoanReference] = useState('');
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
@@ -66,7 +66,7 @@ export default function SubmitApplication({
     setError('');
 
     try {
-      const id = await submitLoanApplication({
+      const result = await submitLoanApplication({
         userId: user.id,
 
         requestedAmount: Math.round(loanDetails.amount * 100),
@@ -92,7 +92,7 @@ export default function SubmitApplication({
         onProgress: setProgress,
       });
 
-      setLoanId(id);
+      setLoanReference(result.loanReference);
       setSuccess(true);
     } catch (err: any) {
       setError(err.message ?? 'Submission failed. Please try again.');
@@ -364,7 +364,7 @@ export default function SubmitApplication({
             <View style={styles.refBox}>
               <Text style={styles.refLabel}>Reference Number</Text>
               <Text style={styles.refValue}>
-                {loanId.slice(0, 8).toUpperCase()}
+                {loanReference}
               </Text>
             </View>
 
