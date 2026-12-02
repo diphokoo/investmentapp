@@ -802,6 +802,193 @@ export async function fetchAdminCustomers(
   return result.customers ?? [];
 }
 
+// ── Admin loan application review ────────────────────────────────────────────
+
+export type AdminLoanReviewFilter = 'pending' | 'flagged' | 'all';
+export type AdminLoanReviewAction = 'approve' | 'reject' | 'flag';
+
+export interface AdminReviewCustomer {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+  id_number: string | null;
+  employee_number: string | null;
+  monthly_salary: number | null;
+  pay_day: number | null;
+  kyc_status: string | null;
+  credit_limit: number | null;
+}
+
+export interface AdminReviewEmployer {
+  id: string;
+  name: string;
+  is_active: boolean;
+}
+
+export interface AdminReviewDocument {
+  id: string;
+  document_type: string;
+  file_name: string | null;
+  file_url: string | null;
+  mime_type: string | null;
+  status: string;
+  review_note: string | null;
+  is_required: boolean;
+}
+
+export interface AdminReviewConsent {
+  id: string;
+  consent_type: string;
+  consent_version: string | null;
+  consent_text: string | null;
+  accepted: boolean;
+  accepted_at: string | null;
+  signer_name: string | null;
+}
+
+export interface AdminReviewApplication {
+  id: string;
+  user_id: string;
+  employer_id: string | null;
+  requested_amount: number;
+  approved_amount: number | null;
+  disbursed_amount: number | null;
+  outstanding_balance: number;
+  total_repayable: number | null;
+  interest_rate_bps: number;
+  term_days: number;
+  due_date: string | null;
+  employee_number: string | null;
+  monthly_salary: number | null;
+  pay_day: number | null;
+  purpose: string | null;
+  status: string;
+  risk_level: string | null;
+  credit_score: number | null;
+  consent_given: boolean | null;
+  consent_timestamp: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+  admin_notes: string | null;
+  submitted_at: string | null;
+  created_at: string;
+  customer: AdminReviewCustomer | null;
+  employer: AdminReviewEmployer | null;
+  documents: AdminReviewDocument[];
+  consents: AdminReviewConsent[];
+}
+
+interface AdminLoanReviewQueueResponse {
+  error?: string;
+  applications?: AdminReviewApplication[] | null;
+}
+
+interface AdminLoanReviewResponse {
+  success?: boolean;
+  error?: string;
+  loan_id?: string;
+  status?: string;
+  action?: AdminLoanReviewAction;
+  reviewed_by?: string;
+  current_status?: string;
+}
+
+/** Loads already-submitted loan applications and their document/consent records. */
+export async function fetchAdminLoanReviewQueue(
+  status: AdminLoanReviewFilter = 'pending',
+): Promise<AdminReviewApplication[]> {
+  const accessToken = await getValidAccessToken();
+
+  const { data, error } = await supabase.rpc('get_admin_loan_review_queue', {
+    p_access_token: accessToken,
+    p_status: status,
+  });
+
+  if (error) {
+    throw new Error(`Could not load loan review queue: ${error.message}`);
+  }
+
+  const result = data as AdminLoanReviewQueueResponse | null;
+  if (!result) {
+    throw new Error('The server returned an empty loan review response.');
+  }
+  if (result.error) {
+    const messages: Record<string, string> = {
+      INVALID_SESSION: 'Your session is invalid or has expired. Please sign in again.',
+      UNAUTHORIZED_ADMIN_ACCESS: 'Your account is not authorised to review loan applications.',
+      INVALID_STATUS_FILTER: 'The selected loan review filter is invalid.',
+    };
+    throw new Error(messages[result.error] ?? result.error);
+  }
+
+  return (result.applications ?? []).map(application => ({
+    ...application,
+    customer: application.customer ?? null,
+    employer: application.employer ?? null,
+    documents: Array.isArray(application.documents) ? application.documents : [],
+    consents: Array.isArray(application.consents) ? application.consents : [],
+  }));
+}
+
+/** Applies an admin decision to an existing submitted loan; it never creates a loan. */
+export async function reviewAdminLoan(params: {
+  loanId: string;
+  action: AdminLoanReviewAction;
+  /** Approved amount in cents. */
+  approvedAmount?: number;
+  rejectionReason?: string;
+  adminNotes?: string;
+}): Promise<void> {
+  if (!params.loanId) throw new Error('A loan application must be selected.');
+  if (!['approve', 'reject', 'flag'].includes(params.action)) {
+    throw new Error('Invalid loan review action.');
+  }
+  if (
+    params.action === 'approve' &&
+    (!Number.isInteger(params.approvedAmount) || (params.approvedAmount ?? 0) <= 0)
+  ) {
+    throw new Error('Enter a valid approved amount.');
+  }
+  if (params.action === 'reject' && !params.rejectionReason?.trim()) {
+    throw new Error('A rejection reason is required.');
+  }
+
+  const accessToken = await getValidAccessToken();
+  const { data, error } = await supabase.rpc('review_admin_loan', {
+    p_access_token: accessToken,
+    p_loan_id: params.loanId,
+    p_action: params.action,
+    p_approved_amount: params.action === 'approve' ? params.approvedAmount : null,
+    p_rejection_reason: params.action === 'reject' ? params.rejectionReason?.trim() : null,
+    p_admin_notes: params.adminNotes?.trim() || null,
+  });
+
+  if (error) {
+    throw new Error(`Could not save loan review decision: ${error.message}`);
+  }
+
+  const result = data as AdminLoanReviewResponse | null;
+  if (!result) throw new Error('The server returned an empty review decision response.');
+  if (result.error) {
+    const messages: Record<string, string> = {
+      INVALID_SESSION: 'Your session is invalid or has expired. Please sign in again.',
+      UNAUTHORIZED_ADMIN_ACCESS: 'Your account is not authorised to review loan applications.',
+      INVALID_ACTION: 'The selected review action is invalid.',
+      LOAN_NOT_FOUND: 'This loan application could not be found.',
+      LOAN_NOT_REVIEWABLE: `This application can no longer be reviewed (current status: ${result.current_status ?? 'unknown'}).`,
+      INVALID_APPROVED_AMOUNT: 'The approved amount must be greater than zero and cannot exceed the requested amount.',
+      REJECTION_REASON_REQUIRED: 'A rejection reason is required.',
+    };
+    throw new Error(messages[result.error] ?? result.error);
+  }
+  if (result.success !== true) {
+    throw new Error('The server did not confirm that the review decision was saved.');
+  }
+}
+
 // ── Employers / Loan Application ─────────────────────────────────────────────
 
 export interface Employer {
