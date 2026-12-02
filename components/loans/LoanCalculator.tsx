@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState, useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Modal, Pressable, StyleSheet, Text,
   TextInput, TouchableOpacity, View,
@@ -11,7 +11,25 @@ interface Props {
   onBack: () => void;
 }
 
+export type LoanPurpose =
+  | 'Medical Emergency'
+  | 'Education'
+  | 'Home Repair'
+  | 'Groceries'
+  | 'Transport'
+  | 'Other';
+
+const LOAN_PURPOSES: LoanPurpose[] = [
+  'Medical Emergency',
+  'Education',
+  'Home Repair',
+  'Groceries',
+  'Transport',
+  'Other',
+];
+
 export interface LoanDetails {
+  purpose: LoanPurpose;
   amount: number;
   days: number;
   interestRate: number;
@@ -222,6 +240,8 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
   const { today, todayStr, maxDateStr } = getDateRange();
 
   const [amount, setAmount] = useState('2000');
+  const [purpose, setPurpose] = useState<LoanPurpose>('Other');
+  const [showPurposeOptions, setShowPurposeOptions] = useState(false);
   // Default selection is today — the minimum allowed date.
   const [repayDate, setRepayDate] = useState(todayStr);
   const [isGreen, setIsGreen] = useState(false);
@@ -278,6 +298,7 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
     }
     setGreenDocError(false);
     onNext({
+      purpose,
       amount: amt,
       days,
       interestRate: rate,
@@ -336,6 +357,56 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
             </Text>
           ) : (
             <Text style={s.hintText}>R {MIN_LOAN.toLocaleString()} – R {MAX_LOAN.toLocaleString()}</Text>
+          )}
+
+          {/* Loan Purpose */}
+          <Text style={s.fieldLabel}>Loan Purpose</Text>
+          <TouchableOpacity
+            style={s.purposeSelect}
+            onPress={() => setShowPurposeOptions(value => !value)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={`Loan purpose: ${purpose}`}
+          >
+            <Text style={s.purposeSelectText}>{purpose}</Text>
+            <Ionicons
+              name={showPurposeOptions ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color="#64748b"
+            />
+          </TouchableOpacity>
+          {showPurposeOptions && (
+            <View style={s.purposeOptions}>
+              {LOAN_PURPOSES.map(option => {
+                const selected = option === purpose;
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    style={[
+                      s.purposeOption,
+                      selected && s.purposeOptionSelected,
+                    ]}
+                    onPress={() => {
+                      setPurpose(option);
+                      setShowPurposeOptions(false);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        s.purposeOptionText,
+                        selected && s.purposeOptionTextSelected,
+                      ]}
+                    >
+                      {option}
+                    </Text>
+                    {selected && (
+                      <Ionicons name="checkmark" size={18} color="#16a34a" />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           )}
 
           {/* Green Loan Toggle */}
@@ -563,6 +634,25 @@ const s = StyleSheet.create({
   input: { flex: 1, fontSize: 20, fontWeight: '800', color: '#0f172a' },
   hintText: { fontSize: 11, color: '#94a3b8' },
   errText: { fontSize: 11, color: '#dc2626', fontWeight: '600' },
+  purposeSelect: {
+    minHeight: 50, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'space-between', backgroundColor: '#f8fafc',
+    borderRadius: 12, borderWidth: 1.5, borderColor: '#e2e8f0',
+    paddingHorizontal: 14,
+  },
+  purposeSelectText: { fontSize: 14, fontWeight: '600', color: '#1e293b' },
+  purposeOptions: {
+    backgroundColor: '#fff', borderRadius: 12, borderWidth: 1,
+    borderColor: '#e2e8f0', overflow: 'hidden', marginTop: -4,
+  },
+  purposeOption: {
+    minHeight: 46, paddingHorizontal: 14, flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'space-between',
+    borderBottomWidth: 1, borderBottomColor: '#f1f5f9',
+  },
+  purposeOptionSelected: { backgroundColor: '#f0fdf4' },
+  purposeOptionText: { fontSize: 13, color: '#334155' },
+  purposeOptionTextSelected: { color: '#15803d', fontWeight: '700' },
 
   // Green toggle
   greenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 4 },

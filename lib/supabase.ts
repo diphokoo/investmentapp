@@ -1,3 +1,4 @@
+
 import { createClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
@@ -64,8 +65,12 @@ const SESSION_KEY = 'zari_customer_session';
 
 async function saveSession(session: StoredAuthSession): Promise<void> {
   const value = JSON.stringify(session);
+
   if (Platform.OS === 'web') {
-    if (typeof window === 'undefined') throw new Error('Browser storage is unavailable.');
+    if (typeof window === 'undefined') {
+      throw new Error('Browser storage is unavailable.');
+    }
+
     // Web fallback only. For production web, prefer server-set HttpOnly cookies.
     window.sessionStorage.setItem(SESSION_KEY, value);
   } else {
@@ -75,18 +80,29 @@ async function saveSession(session: StoredAuthSession): Promise<void> {
 
 async function loadSession(): Promise<StoredAuthSession | null> {
   let value: string | null;
+
   if (Platform.OS === 'web') {
-    value = typeof window === 'undefined' ? null : window.sessionStorage.getItem(SESSION_KEY);
+    value = typeof window === 'undefined'
+      ? null
+      : window.sessionStorage.getItem(SESSION_KEY);
   } else {
     value = await SecureStore.getItemAsync(SESSION_KEY);
   }
+
   if (!value) return null;
+
   try {
     const parsed = JSON.parse(value) as StoredAuthSession;
-    if (!parsed.access_token || !parsed.refresh_token || !Number.isFinite(parsed.access_expires_at)) {
+
+    if (
+      !parsed.access_token ||
+      !parsed.refresh_token ||
+      !Number.isFinite(parsed.access_expires_at)
+    ) {
       await clearSession();
       return null;
     }
+
     return parsed;
   } catch {
     await clearSession();
@@ -96,7 +112,9 @@ async function loadSession(): Promise<StoredAuthSession | null> {
 
 async function clearSession(): Promise<void> {
   if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.sessionStorage.removeItem(SESSION_KEY);
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(SESSION_KEY);
+    }
   } else {
     await SecureStore.deleteItemAsync(SESSION_KEY);
   }
@@ -106,24 +124,36 @@ let refreshPromise: Promise<StoredAuthSession> | null = null;
 
 function rpcError(data: any, fallback: string): string | null {
   if (!data) return fallback;
-  if (data.success === false || data.error) return String(data.error ?? fallback);
+  if (data.success === false || data.error) {
+    return String(data.error ?? fallback);
+  }
   return null;
 }
 
 async function rotateSession(): Promise<StoredAuthSession> {
   if (refreshPromise) return refreshPromise;
+
   refreshPromise = (async () => {
     const current = await loadSession();
-    if (!current?.refresh_token) throw new Error('Your session has expired. Please sign in again.');
+
+    if (!current?.refresh_token) {
+      throw new Error('Your session has expired. Please sign in again.');
+    }
 
     const { data, error } = await supabase.rpc('refresh_customer_session', {
       p_refresh_token: current.refresh_token,
     });
+
     if (error) throw new Error(error.message);
 
     const result = data as AuthRpcResponse;
-    const failure = rpcError(result, 'Your session has expired. Please sign in again.');
+    const failure = rpcError(
+      result,
+      'Your session has expired. Please sign in again.',
+    );
+
     if (failure) throw new Error(failure);
+
     if (!result?.access_token || !result.refresh_token) {
       throw new Error('The server returned an invalid session. Please sign in again.');
     }
@@ -131,8 +161,10 @@ async function rotateSession(): Promise<StoredAuthSession> {
     const next: StoredAuthSession = {
       access_token: result.access_token,
       refresh_token: result.refresh_token,
-      access_expires_at: Date.now() + (Number(result.access_expires_in) || 600) * 1000,
+      access_expires_at:
+        Date.now() + (Number(result.access_expires_in) || 600) * 1000,
     };
+
     await saveSession(next);
     return next;
   })();
@@ -146,18 +178,25 @@ async function rotateSession(): Promise<StoredAuthSession> {
 
 export async function getValidAccessToken(): Promise<string> {
   const session = await loadSession();
+
   if (!session) throw new Error('You are not signed in.');
+
   if (session.access_expires_at <= Date.now() + 60_000) {
     return (await rotateSession()).access_token;
   }
+
   return session.access_token;
 }
 
 // ── Registration ─────────────────────────────────────────────────────────────
 
 export async function registerCustomer(params: {
-  email: string; phone: string; password: string;
-  firstName: string; lastName: string; idNumber: string;
+  email: string;
+  phone: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  idNumber: string;
 }): Promise<string> {
   const { data, error } = await supabase.rpc('register_customer', {
     p_email: params.email,
@@ -167,35 +206,56 @@ export async function registerCustomer(params: {
     p_last_name: params.lastName,
     p_id_number: params.idNumber,
   });
+
   if (error) {
-    if (error.message.includes('EMAIL_EXISTS')) throw new Error('An account with this email address already exists.');
-    if (error.message.includes('ID_EXISTS')) throw new Error('An account with this ID number already exists.');
+    if (error.message.includes('EMAIL_EXISTS')) {
+      throw new Error('An account with this email address already exists.');
+    }
+
+    if (error.message.includes('ID_EXISTS')) {
+      throw new Error('An account with this ID number already exists.');
+    }
+
     throw new Error(error.message);
   }
+
   return data as string;
 }
 
 // ── Authentication ───────────────────────────────────────────────────────────
 
-export async function signIn(email: string, password: string): Promise<AppUser> {
+export async function signIn(
+  email: string,
+  password: string,
+): Promise<AppUser> {
   const { data, error } = await supabase.rpc('login_customer', {
     p_email: email.trim().toLowerCase(),
     p_password: password,
   });
+
   if (error) throw new Error(error.message);
 
   // login_customer currently returns a flat JSON object: user columns and
   // token fields are at the same level. Accept that format, while remaining
   // compatible with a nested { user, access_token, refresh_token } response.
   const result = data as (AuthRpcResponse & Partial<AppUser>);
-  const failure = rpcError(result, 'Incorrect email or password. Please try again.');
+  const failure = rpcError(
+    result,
+    'Incorrect email or password. Please try again.',
+  );
+
   if (failure) {
-    throw new Error(failure.toUpperCase().includes('INVALID_CREDENTIALS')
-      ? 'Incorrect email or password. Please try again.' : failure);
+    throw new Error(
+      failure.toUpperCase().includes('INVALID_CREDENTIALS')
+        ? 'Incorrect email or password. Please try again.'
+        : failure,
+    );
   }
 
   if (!result?.access_token || !result.refresh_token) {
-    throw new Error('Sign in failed: the server returned an incomplete session.');
+    throw new Error(
+      'Sign in failed: the server returned an incomplete session.',
+    );
   }
 
   const {
@@ -207,20 +267,24 @@ export async function signIn(email: string, password: string): Promise<AppUser> 
   } = result;
 
   const user = (nestedUser ?? flatUser) as AppUser;
+
   if (!user?.id || !user?.email) {
-    throw new Error('Sign in failed: the server returned an incomplete customer profile.');
+    throw new Error(
+      'Sign in failed: the server returned an incomplete customer profile.',
+    );
   }
 
   await saveSession({
     access_token,
     refresh_token,
-    access_expires_at: Date.now() + (Number(access_expires_in) || 600) * 1000,
+    access_expires_at:
+      Date.now() + (Number(access_expires_in) || 600) * 1000,
   });
+
   return user;
 }
 
 // ── Password Reset ───────────────────────────────────────────────────────────
-
 
 export async function requestPasswordReset(
   email: string,
@@ -262,16 +326,24 @@ export async function verifyPasswordResetOtp(
   requestId: string,
   otp: string,
 ): Promise<string> {
-  if (!requestId.trim()) throw new Error('Invalid password reset request.');
+  if (!requestId.trim()) {
+    throw new Error('Invalid password reset request.');
+  }
 
   const normalizedOtp = otp.trim();
+
   if (!/^\d{6}$/.test(normalizedOtp)) {
     throw new Error('Please enter a valid six-digit verification code.');
   }
 
   const { data, error } = await supabase.functions.invoke(
     'verify-password-reset',
-    { body: { requestId: requestId.trim(), otp: normalizedOtp } },
+    {
+      body: {
+        requestId: requestId.trim(),
+        otp: normalizedOtp,
+      },
+    },
   );
 
   if (error) {
@@ -279,8 +351,14 @@ export async function verifyPasswordResetOtp(
     throw new Error('Unable to verify your code. Please try again.');
   }
 
-  if (data?.success !== true || typeof data?.resetToken !== 'string' || !data.resetToken) {
-    throw new Error(data?.error ?? 'Invalid or expired verification code.');
+  if (
+    data?.success !== true ||
+    typeof data?.resetToken !== 'string' ||
+    !data.resetToken
+  ) {
+    throw new Error(
+      data?.error ?? 'Invalid or expired verification code.',
+    );
   }
 
   return data.resetToken;
@@ -316,42 +394,65 @@ export async function completePasswordReset(
   }
 
   if (data?.success !== true) {
-    throw new Error(data?.error ?? 'Unable to reset your password.');
+    throw new Error(
+      data?.error ?? 'Unable to reset your password.',
+    );
   }
 }
 
 export async function restoreCustomerSession(): Promise<AppUser | null> {
   const existing = await loadSession();
+
   if (!existing) return null;
 
   try {
     const refreshed = await rotateSession();
+
     const { data, error } = await supabase.rpc('get_customer_profile', {
       p_access_token: refreshed.access_token,
     });
+
     if (error) throw new Error(error.message);
 
     const result = data as any;
-    const failure = rpcError(result, 'Your session is no longer valid.');
+    const failure = rpcError(
+      result,
+      'Your session is no longer valid.',
+    );
+
     if (failure) throw new Error(failure);
 
     const user = (result?.user ?? result) as AppUser;
-    if (!user?.id || !user?.email) throw new Error('The server returned an invalid customer profile.');
+
+    if (!user?.id || !user?.email) {
+      throw new Error(
+        'The server returned an invalid customer profile.',
+      );
+    }
+
     return user;
   } catch (err: any) {
     const message = String(err?.message ?? '').toLowerCase();
-    const invalidSession = ['invalid', 'expired', 'revoked', 'session_not_found', 'not signed in']
-      .some(term => message.includes(term));
+
+    const invalidSession = [
+      'invalid',
+      'expired',
+      'revoked',
+      'session_not_found',
+      'not signed in',
+    ].some(term => message.includes(term));
+
     // Preserve tokens on transient network/server failures.
     if (invalidSession) await clearSession();
+
     throw err;
   }
 }
 
 export async function updateCustomerProfile(
-  updates: Partial<Pick<AppUser,
-    'first_name' | 'last_name' | 'email' | 'phone'
-  >>,
+  updates: Partial<
+    Pick<AppUser, 'first_name' | 'last_name' | 'email' | 'phone'>
+  >,
 ): Promise<AppUser> {
   const accessToken = await getValidAccessToken();
 
@@ -365,21 +466,34 @@ export async function updateCustomerProfile(
     p_email: updates.email ?? null,
     p_phone: updates.phone ?? null,
   });
+
   if (error) throw new Error(error.message);
 
   const result = data as any;
-  const failure = rpcError(result, 'Your profile could not be updated.');
+  const failure = rpcError(
+    result,
+    'Your profile could not be updated.',
+  );
+
   if (failure) throw new Error(failure);
+
   const user = (result?.user ?? result) as AppUser;
-  if (!user?.id) throw new Error('The server returned an invalid profile.');
+
+  if (!user?.id) {
+    throw new Error('The server returned an invalid profile.');
+  }
+
   return user;
 }
 
 export async function signOut(): Promise<void> {
   try {
     const session = await loadSession();
+
     if (session?.refresh_token) {
-      await supabase.rpc('logout_customer', { p_refresh_token: session.refresh_token });
+      await supabase.rpc('logout_customer', {
+        p_refresh_token: session.refresh_token,
+      });
     }
   } finally {
     await clearSession();
@@ -401,65 +515,137 @@ export interface LoanRecord {
 }
 
 export interface DashboardData {
-  availableCredit: number;       // Rand value
-  outstanding: number;           // Number of loans currently owed
-  outstandingAmount: number;     // Total Rand value currently owed
+  availableCredit: number;
+  outstanding: number;
+  outstandingAmount: number;
   nextDueDate: string | null;
   status: string;
   recentLoans: LoanRecord[];
   loans: LoanRecord[];
 }
 
-const OWING_LOAN_STATUSES = ['approved', 'disbursed', 'active', 'overdue'];
+const OWING_LOAN_STATUSES = [
+  'approved',
+  'disbursed',
+  'active',
+  'overdue',
+];
 
-function getDashboardStatus(loans: LoanRecord[], outstandingCount: number): string {
+function getDashboardStatus(
+  loans: LoanRecord[],
+  outstandingCount: number,
+): string {
   if (outstandingCount > 0) return 'Outstanding';
-  if (loans.some(loan => ['pending', 'flagged'].includes(loan.status?.toLowerCase()))) return 'Pending';
-  if (loans.some(loan => loan.status?.toLowerCase() === 'approved')) return 'Approved';
-  if (loans.some(loan => ['paid', 'closed'].includes(loan.status?.toLowerCase()))) return 'Paid';
-  if (loans.some(loan => loan.status?.toLowerCase() === 'rejected')) return 'Rejected';
+
+  if (
+    loans.some(loan =>
+      ['pending', 'flagged'].includes(loan.status?.toLowerCase()),
+    )
+  ) {
+    return 'Pending';
+  }
+
+  if (
+    loans.some(loan => loan.status?.toLowerCase() === 'approved')
+  ) {
+    return 'Approved';
+  }
+
+  if (
+    loans.some(loan =>
+      ['paid', 'closed'].includes(loan.status?.toLowerCase()),
+    )
+  ) {
+    return 'Paid';
+  }
+
+  if (
+    loans.some(loan => loan.status?.toLowerCase() === 'rejected')
+  ) {
+    return 'Rejected';
+  }
+
   return 'Clear';
 }
 
-export async function fetchDashboardData(userId: string, creditLimitCents: number): Promise<DashboardData> {
+export async function fetchDashboardData(
+  userId: string,
+  creditLimitCents: number,
+): Promise<DashboardData> {
   // SECURITY TODO: this legacy RPC trusts a client-supplied user ID.
   // Replace it with a token-validating RPC before production.
-  const { data, error } = await supabase.rpc('fetch_user_loans', { p_user_id: userId });
+  const { data, error } = await supabase.rpc('fetch_user_loans', {
+    p_user_id: userId,
+  });
+
   if (error) throw new Error(error.message);
 
-  const loans: LoanRecord[] = (data ?? []).map((loan: LoanRecord) => ({
-    ...loan,
-    requested_amount: Number(loan.requested_amount ?? 0),
-    approved_amount: loan.approved_amount == null ? null : Number(loan.approved_amount),
-    outstanding_balance: Number(loan.outstanding_balance ?? 0),
-    total_repayable: loan.total_repayable == null ? null : Number(loan.total_repayable),
-  }));
+  const loans: LoanRecord[] = (data ?? []).map(
+    (loan: LoanRecord) => ({
+      ...loan,
+      requested_amount: Number(loan.requested_amount ?? 0),
+      approved_amount:
+        loan.approved_amount == null
+          ? null
+          : Number(loan.approved_amount),
+      outstanding_balance: Number(
+        loan.outstanding_balance ?? 0,
+      ),
+      total_repayable:
+        loan.total_repayable == null
+          ? null
+          : Number(loan.total_repayable),
+    }),
+  );
 
   // Only disbursed loans with a positive balance are amounts the customer currently owes.
   // Pending and approved-but-not-disbursed applications are not outstanding loans.
-  const outstandingLoans = loans.filter(loan =>
-    OWING_LOAN_STATUSES.includes(loan.status?.toLowerCase()) && loan.outstanding_balance > 0
+  const outstandingLoans = loans.filter(
+    loan =>
+      OWING_LOAN_STATUSES.includes(loan.status?.toLowerCase()) &&
+      loan.outstanding_balance > 0,
   );
+
   const outstandingCount = outstandingLoans.length;
+
   const totalOutstandingCents = outstandingLoans.reduce(
     (total, loan) => total + loan.outstanding_balance,
-    0
+    0,
   );
-  const availableCreditCents = Math.max(0, Number(creditLimitCents ?? 0) - totalOutstandingCents);
+
+  const availableCreditCents = Math.max(
+    0,
+    Number(creditLimitCents ?? 0) - totalOutstandingCents,
+  );
 
   // Keep date-only values as local calendar dates to avoid timezone shifts.
   const today = new Date();
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  const todayKey = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
+
   const upcomingDates = outstandingLoans
     .map(loan => loan.due_date)
-    .filter((date): date is string => Boolean(date) && date! >= todayKey)
+    .filter(
+      (date): date is string =>
+        Boolean(date) && date! >= todayKey,
+    )
     .sort((a, b) => a.localeCompare(b));
 
   const nextDueDateRaw = upcomingDates[0] ?? null;
+
   const nextDueDate = nextDueDateRaw
-    ? new Date(`${nextDueDateRaw}T00:00:00`).toLocaleDateString('en-ZA', {
-        day: 'numeric', month: 'short', year: 'numeric'
-      })
+    ? new Date(`${nextDueDateRaw}T00:00:00`).toLocaleDateString(
+        'en-ZA',
+        {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        },
+      )
     : null;
 
   return {
@@ -472,6 +658,9 @@ export async function fetchDashboardData(userId: string, creditLimitCents: numbe
     loans,
   };
 }
+
+// ── Admin Dashboard ──────────────────────────────────────────────────────────
+
 export interface AdminDashboardStats {
   customers: {
     total: number;
@@ -517,7 +706,7 @@ export async function fetchAdminDashboardStats(): Promise<AdminDashboardStats> {
 
   const { data, error } = await supabase.rpc(
     'get_admin_dashboard_stats',
-    { p_access_token: accessToken }
+    { p_access_token: accessToken },
   );
 
   if (error) throw new Error(error.message);
@@ -528,17 +717,22 @@ export async function fetchAdminDashboardStats(): Promise<AdminDashboardStats> {
     throw new Error(
       result.error === 'UNAUTHORIZED_ADMIN_ACCESS'
         ? 'Your account is not authorised to view the admin dashboard.'
-        : 'Your session is invalid or has expired.'
+        : 'Your session is invalid or has expired.',
     );
   }
 
-  if (!result?.customers || !result?.loans || !result?.transactions) {
-    throw new Error('Incomplete dashboard statistics returned by server.');
+  if (
+    !result?.customers ||
+    !result?.loans ||
+    !result?.transactions
+  ) {
+    throw new Error(
+      'Incomplete dashboard statistics returned by server.',
+    );
   }
 
   return result;
 }
-
 
 export interface AdminCustomerLoan {
   id: string;
@@ -578,10 +772,13 @@ export async function fetchAdminCustomers(
 ): Promise<AdminCustomer[]> {
   const accessToken = await getValidAccessToken();
 
-  const { data, error } = await supabase.rpc('get_admin_customers', {
-    p_access_token: accessToken,
-    p_search: search.trim() || null,
-  });
+  const { data, error } = await supabase.rpc(
+    'get_admin_customers',
+    {
+      p_access_token: accessToken,
+      p_search: search.trim() || null,
+    },
+  );
 
   if (error) {
     throw new Error(`Could not load customers: ${error.message}`);
@@ -593,7 +790,9 @@ export async function fetchAdminCustomers(
   } | null;
 
   if (!result) {
-    throw new Error('The server returned an empty customer response.');
+    throw new Error(
+      'The server returned an empty customer response.',
+    );
   }
 
   if (result.error) {
@@ -603,8 +802,7 @@ export async function fetchAdminCustomers(
   return result.customers ?? [];
 }
 
-
-// ── Employers / Loan Application ──────────────────────────────────────────────
+// ── Employers / Loan Application ─────────────────────────────────────────────
 
 export interface Employer {
   id: string;
@@ -618,7 +816,9 @@ export async function fetchEmployers(): Promise<Employer[]> {
     .select('id, name, industry')
     .eq('is_active', true)
     .order('name');
+
   if (error) throw new Error(error.message);
+
   return (data ?? []) as Employer[];
 }
 
@@ -649,16 +849,28 @@ export async function submitEmploymentRequest(
   employeeNumber: string,
 ): Promise<EmploymentRequestResult> {
   const accessToken = await getValidAccessToken();
-  const { data, error } = await supabase.rpc('submit_employment_request', {
-    p_access_token: accessToken,
-    p_employer_id: employerId,
-    p_employee_number: employeeNumber.trim() || null,
-  });
+
+  const { data, error } = await supabase.rpc(
+    'submit_employment_request',
+    {
+      p_access_token: accessToken,
+      p_employer_id: employerId,
+      p_employee_number: employeeNumber.trim() || null,
+    },
+  );
+
   if (error) throw new Error(error.message);
+
   const result = data as EmploymentRequestResult;
+
   if (!result?.success || !result.request_id) {
-    throw new Error(result?.error ?? result?.message ?? 'Could not submit employment details.');
+    throw new Error(
+      result?.error ??
+      result?.message ??
+      'Could not submit employment details.',
+    );
   }
+
   return result;
 }
 
@@ -667,17 +879,40 @@ export async function confirmEmploymentRequest(
   requestId: string,
 ): Promise<EmploymentConfirmationResult> {
   const accessToken = await getValidAccessToken();
-  const { data, error } = await supabase.rpc('confirm_employment_request', {
-    p_access_token: accessToken,
-    p_request_id: requestId,
-  });
+
+  const { data, error } = await supabase.rpc(
+    'confirm_employment_request',
+    {
+      p_access_token: accessToken,
+      p_request_id: requestId,
+    },
+  );
+
   if (error) throw new Error(error.message);
+
   const result = data as EmploymentConfirmationResult;
+
   if (!result?.success) {
-    throw new Error(result?.error ?? result?.message ?? 'Could not confirm employment details.');
+    throw new Error(
+      result?.error ??
+      result?.message ??
+      'Could not confirm employment details.',
+    );
   }
+
   return result;
 }
+
+// ── Loan Documents and Application ───────────────────────────────────────────
+
+export type DocumentType =
+  | 'sa_id'
+  | 'proof_of_residence'
+  | 'payslip'
+  | 'bank_statement'
+  | 'employment_letter'
+  | 'selfie'
+  | 'other';
 
 export interface StagedDocument {
   documentType: DocumentType;
@@ -692,35 +927,70 @@ export interface ConsentRecord {
   text: string;
 }
 
+interface UploadedLoanDocument {
+  file_url: string;
+  file_name: string;
+  mime_type: string;
+  document_type: string;
+  storage_path: string;
+}
+
 export async function uploadStagedDocument(params: {
   userId: string;
   doc: StagedDocument;
-}): Promise<{ file_url: string; file_name: string; mime_type: string; document_type: string }> {
+}): Promise<UploadedLoanDocument> {
   const bucket = 'zaris-documents';
-  const storagePath = `${params.userId}/loans/${params.doc.documentType}_${Date.now()}_${params.doc.fileName}`;
+
+  const storagePath =
+    `${params.userId}/loans/${params.doc.documentType}_${Date.now()}_${params.doc.fileName}`;
+
   let uploadData: Uint8Array | Blob;
 
   if (Platform.OS === 'web') {
     const response = await fetch(params.doc.fileUri);
-    if (!response.ok) throw new Error('Could not read the selected document.');
+
+    if (!response.ok) {
+      throw new Error('Could not read the selected document.');
+    }
+
     uploadData = await response.blob();
   } else {
     const FileSystem = await import('expo-file-system/legacy');
-    const base64 = await FileSystem.readAsStringAsync(params.doc.fileUri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+
+    const base64 = await FileSystem.readAsStringAsync(
+      params.doc.fileUri,
+      {
+        encoding: FileSystem.EncodingType.Base64,
+      },
+    );
+
     uploadData = Buffer.from(base64, 'base64');
   }
 
-  const { error: storageError } = await supabase.storage.from(bucket).upload(storagePath, uploadData, {
-    contentType: params.doc.mimeType, upsert: true,
-  });
-  if (storageError) throw new Error(`Upload failed: ${storageError.message}`);
+  const { error: storageError } = await supabase.storage
+    .from(bucket)
+    .upload(storagePath, uploadData, {
+      contentType: params.doc.mimeType,
+      upsert: true,
+    });
+
+  if (storageError) {
+    throw new Error(`Upload failed: ${storageError.message}`);
+  }
 
   const { data: signedData, error: signedError } = await supabase.storage
-    .from(bucket).createSignedUrl(storagePath, 60 * 60 * 24 * 365 * 10);
+    .from(bucket)
+    .createSignedUrl(storagePath, 60 * 60 * 24 * 365 * 10);
+
   if (signedError || !signedData?.signedUrl) {
-    throw new Error(`Could not generate file URL: ${signedError?.message}`);
+    // Remove the uploaded object if URL creation fails.
+    await supabase.storage
+      .from(bucket)
+      .remove([storagePath]);
+
+    throw new Error(
+      `Could not generate file URL: ${signedError?.message}`,
+    );
   }
 
   return {
@@ -728,11 +998,12 @@ export async function uploadStagedDocument(params: {
     file_name: params.doc.fileName,
     mime_type: params.doc.mimeType,
     document_type: params.doc.documentType,
+    storage_path: storagePath,
   };
 }
 
 export async function submitLoanApplication(params: {
-  userId: string; // Used only to place uploaded files in the customer's storage folder.
+  userId: string;
   requestedAmount: number;
   totalRepayable: number;
   interestRateBps: number;
@@ -740,72 +1011,118 @@ export async function submitLoanApplication(params: {
   dueDate: string;
   purpose: string;
   isGreenLoan: boolean;
+  employeeNumber: string;
+  monthlySalary: number; // cents
+  payDay: number;
   signature: string;
   consents: ConsentRecord[];
   stagedDocs: StagedDocument[];
   onProgress?: (msg: string) => void;
 }): Promise<string> {
-  params.onProgress?.('Uploading documents…');
+  const employeeNumber = params.employeeNumber.trim();
+  const monthlySalary = Number(params.monthlySalary);
+  const payDay = Number(params.payDay);
 
-  const uploadedDocs: { file_url: string; file_name: string; mime_type: string; document_type: string }[] = [];
+  if (!employeeNumber) {
+    throw new Error('Please enter your employee number.');
+  }
+
+  if (!Number.isFinite(monthlySalary) || monthlySalary <= 0) {
+    throw new Error('Please enter a valid monthly salary.');
+  }
+
+  if (
+    !Number.isInteger(payDay) ||
+    payDay < 1 ||
+    payDay > 31
+  ) {
+    throw new Error('Please enter a valid payday.');
+  }
+
+  const uploadedDocs: {
+    file_url: string;
+    file_name: string;
+    mime_type: string;
+    document_type: string;
+  }[] = [];
+
   const uploadedPaths: string[] = [];
 
   try {
+    params.onProgress?.('Uploading documents…');
+
     for (const doc of params.stagedDocs) {
-      const result = await uploadStagedDocument({ userId: params.userId, doc });
-      uploadedDocs.push(result);
-      // Track the exact object path returned by the upload helper.
-      const fileName = result.file_name;
-      uploadedPaths.push(`${params.userId}/loans/${result.document_type}_${fileName}`);
+      const result = await uploadStagedDocument({
+        userId: params.userId,
+        doc,
+      });
+
+      // Keep the exact storage path for cleanup if submission fails.
+      uploadedPaths.push(result.storage_path);
+
+      // Do not send the internal storage path to the database RPC.
+      const { storage_path, ...documentForDatabase } = result;
+
+      uploadedDocs.push(documentForDatabase);
     }
+
+    params.onProgress?.('Saving application…');
+
+    const accessToken = await getValidAccessToken();
+
+    // The database validates the custom session token and derives the
+    // customer and employer from that authenticated session.
+    // Employee details are submitted from the loan application form.
+    const { data, error } = await supabase.rpc(
+      'submit_loan_application',
+      {
+        p_access_token: accessToken,
+        p_requested_amount: params.requestedAmount,
+        p_total_repayable: params.totalRepayable,
+        p_interest_rate_bps: params.interestRateBps,
+        p_term_days: params.termDays,
+        p_due_date: params.dueDate,
+        p_purpose: params.purpose,
+        p_is_green_loan: params.isGreenLoan,
+        p_employee_number: employeeNumber,
+        p_monthly_salary: monthlySalary,
+        p_pay_day: payDay,
+        p_signature: params.signature,
+        p_consents: params.consents,
+        p_documents: uploadedDocs,
+      },
+    );
+
+    if (error) {
+      if (error.message.includes('DUPLICATE_SUBMISSION')) {
+        throw new Error(
+          'A submission is already in progress. Please wait a moment and try again.',
+        );
+      }
+
+      throw new Error(error.message);
+    }
+
+    if (!data) {
+      throw new Error(
+        'The server did not return a loan application reference.',
+      );
+    }
+
+    return data as string;
   } catch (err) {
-    for (const path of uploadedPaths) {
-      await supabase.storage.from('zaris-documents').remove([path]).catch(() => {});
+    // Remove all documents uploaded for this failed application.
+    if (uploadedPaths.length > 0) {
+      await supabase.storage
+        .from('zaris-documents')
+        .remove(uploadedPaths);
     }
+
     throw err;
   }
-
-  params.onProgress?.('Saving application…');
-
-  // The database validates this custom session token and derives the
-  // customer, employer and employment details from the authenticated user.
-  const accessToken = await getValidAccessToken();
-  const { data, error } = await supabase.rpc('submit_loan_application', {
-    p_access_token: accessToken,
-    p_requested_amount: params.requestedAmount,
-    p_total_repayable: params.totalRepayable,
-    p_interest_rate_bps: params.interestRateBps,
-    p_term_days: params.termDays,
-    p_due_date: params.dueDate,
-    p_purpose: params.purpose,
-    p_is_green_loan: params.isGreenLoan,
-    p_signature: params.signature,
-    p_consents: params.consents,
-    p_documents: uploadedDocs,
-  });
-
-  if (error) {
-    for (const path of uploadedPaths) {
-      await supabase.storage.from('zaris-documents').remove([path]).catch(() => {});
-    }
-    if (error.message.includes('DUPLICATE_SUBMISSION')) {
-      throw new Error('A submission is already in progress. Please wait a moment and try again.');
-    }
-    throw new Error(error.message);
-  }
-  return data as string;
 }
 
-// ── Document Upload ───────────────────────────────────────────────────────────
-
-export type DocumentType =
-  | 'sa_id'
-  | 'proof_of_residence'
-  | 'payslip'
-  | 'bank_statement'
-  | 'employment_letter'
-  | 'selfie'
-  | 'other';
+// ── Document Upload ──────────────────────────────────────────────────────────
 
 export async function uploadDocument(params: {
   userId: string;
@@ -816,40 +1133,69 @@ export async function uploadDocument(params: {
   isRequired: boolean;
 }): Promise<string> {
   const bucket = 'zaris-documents';
-  const storagePath = `${params.userId}/${params.documentType}_${Date.now()}_${params.fileName}`;
+
+  const storagePath =
+    `${params.userId}/${params.documentType}_${Date.now()}_${params.fileName}`;
+
   let uploadData: Uint8Array | Blob;
 
   if (Platform.OS === 'web') {
     const response = await fetch(params.fileUri);
-    if (!response.ok) throw new Error('Could not read the selected document.');
+
+    if (!response.ok) {
+      throw new Error('Could not read the selected document.');
+    }
+
     uploadData = await response.blob();
   } else {
     const FileSystem = await import('expo-file-system/legacy');
-    const base64 = await FileSystem.readAsStringAsync(params.fileUri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+
+    const base64 = await FileSystem.readAsStringAsync(
+      params.fileUri,
+      {
+        encoding: FileSystem.EncodingType.Base64,
+      },
+    );
+
     uploadData = Buffer.from(base64, 'base64');
   }
 
-  const { error: storageError } = await supabase.storage.from(bucket).upload(storagePath, uploadData, {
-    contentType: params.mimeType, upsert: true,
-  });
-  if (storageError) throw new Error(`Upload failed: ${storageError.message}`);
+  const { error: storageError } = await supabase.storage
+    .from(bucket)
+    .upload(storagePath, uploadData, {
+      contentType: params.mimeType,
+      upsert: true,
+    });
 
-  const { data: signedData, error: signedError } = await supabase.storage
-    .from(bucket).createSignedUrl(storagePath, 60 * 60 * 24 * 365 * 10);
-  if (signedError || !signedData?.signedUrl) {
-    throw new Error(`Could not generate file URL: ${signedError?.message}`);
+  if (storageError) {
+    throw new Error(`Upload failed: ${storageError.message}`);
   }
 
-  const { data: docId, error: dbError } = await supabase.rpc('insert_fica_document', {
-    p_user_id: params.userId,
-    p_document_type: params.documentType,
-    p_file_name: params.fileName,
-    p_file_url: signedData.signedUrl,
-    p_mime_type: params.mimeType,
-    p_is_required: params.isRequired,
-  });
-  if (dbError) throw new Error(`Document record failed: ${dbError.message}`);
+  const { data: signedData, error: signedError } = await supabase.storage
+    .from(bucket)
+    .createSignedUrl(storagePath, 60 * 60 * 24 * 365 * 10);
+
+  if (signedError || !signedData?.signedUrl) {
+    throw new Error(
+      `Could not generate file URL: ${signedError?.message}`,
+    );
+  }
+
+  const { data: docId, error: dbError } = await supabase.rpc(
+    'insert_fica_document',
+    {
+      p_user_id: params.userId,
+      p_document_type: params.documentType,
+      p_file_name: params.fileName,
+      p_file_url: signedData.signedUrl,
+      p_mime_type: params.mimeType,
+      p_is_required: params.isRequired,
+    },
+  );
+
+  if (dbError) {
+    throw new Error(`Document record failed: ${dbError.message}`);
+  }
+
   return docId as string;
 }
