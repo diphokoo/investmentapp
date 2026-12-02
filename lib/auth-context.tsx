@@ -1,15 +1,28 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+
 import {
+  AppUser,
+  restoreCustomerSession,
   signIn as supabaseSignIn,
   signOut as supabaseSignOut,
-  restoreCustomerSession,
   updateCustomerProfile,
-  AppUser,
 } from './supabase';
 
-type EditableUserFields = Pick<AppUser,
-  'first_name' | 'last_name' | 'email' | 'phone' |
-  'language' | 'appearance' | 'notifications_enabled'
+type EditableUserFields = Pick<
+  AppUser,
+  | 'first_name'
+  | 'last_name'
+  | 'email'
+  | 'phone'
+  | 'language'
+  | 'appearance'
+  | 'notifications_enabled'
 >;
 
 interface AuthContextValue {
@@ -20,14 +33,18 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   clearError: () => void;
   updateUser: (updates: Partial<EditableUserFields>) => Promise<void>;
+  refreshUser: () => Promise<AppUser | null>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
-  user: null, loading: true, error: '',
+  user: null,
+  loading: true,
+  error: '',
   login: async () => false,
   logout: async () => {},
   clearError: () => {},
   updateUser: async () => {},
+  refreshUser: async () => null,
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -37,23 +54,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
+
     const restore = async () => {
       try {
         const restoredUser = await restoreCustomerSession();
         if (mounted) setUser(restoredUser);
       } catch (err: any) {
-        if (mounted) setError(err?.message ?? 'Could not restore your session.');
+        if (mounted) {
+          setError(err?.message ?? 'Could not restore your session.');
+        }
       } finally {
         if (mounted) setLoading(false);
       }
     };
+
     void restore();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     setLoading(true);
     setError('');
+
     try {
       const appUser = await supabaseSignIn(email, password);
       setUser(appUser);
@@ -77,16 +101,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const updateUser = useCallback(async (updates: Partial<EditableUserFields>) => {
-    if (!user) throw new Error('You must be signed in to update your account.');
-    const updatedUser = await updateCustomerProfile(updates);
-    setUser(current => current ? { ...current, ...updatedUser } : updatedUser);
-  }, [user]);
+  const updateUser = useCallback(
+    async (updates: Partial<EditableUserFields>) => {
+      if (!user) {
+        throw new Error('You must be signed in to update your account.');
+      }
+
+      const updatedUser = await updateCustomerProfile(updates);
+      setUser(current =>
+        current ? { ...current, ...updatedUser } : updatedUser
+      );
+    },
+    [user],
+  );
+
+  const refreshUser = useCallback(async () => {
+    const refreshedUser = await restoreCustomerSession();
+    setUser(refreshedUser);
+    return refreshedUser;
+  }, []);
 
   const clearError = useCallback(() => setError(''), []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, login, logout, clearError, updateUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        error,
+        login,
+        logout,
+        clearError,
+        updateUser,
+        refreshUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

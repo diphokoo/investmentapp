@@ -39,6 +39,10 @@ export interface AppUser {
   pay_day: number | null;
   employer_industry: string | null;
   date_of_birth: string | null;
+  employer_id: string | null;
+  employer: string | null;
+  employment_status: string | null;
+  employer_verified_at: string | null;
 }
 
 interface StoredAuthSession {
