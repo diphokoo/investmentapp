@@ -1400,3 +1400,379 @@ export async function uploadDocument(params: {
 
   return docId as string;
 }
+
+// ── Bank Account Verification ────────────────────────────────────────────────
+
+export type BankAccountType = 'cheque' | 'current' | 'savings';
+export type BankVerificationStatus = 'pending' | 'verified' | 'rejected';
+
+export interface UserBankAccountStatus {
+  id: string | null;
+  bank_name: string | null;
+  account_holder_name: string | null;
+  masked_account_number: string | null;
+  account_type: BankAccountType | null;
+  branch_code: string | null;
+  verification_status: BankVerificationStatus | null;
+  rejection_reason: string | null;
+  submitted_at: string | null;
+  verified_at: string | null;
+}
+
+export interface AdminBankAccountQueueItem {
+  id: string;
+  user_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  bank_name: string;
+  account_holder_name: string;
+  masked_account_number: string;
+  account_type: BankAccountType;
+  branch_code: string;
+  verification_status: BankVerificationStatus;
+  submitted_at: string;
+}
+
+export interface AdminBankAccountDetail
+  extends AdminBankAccountQueueItem {
+  account_number: string;
+  proof_storage_path: string;
+  rejection_reason: string | null;
+}
+
+interface BankRpcResponse {
+  success?: boolean;
+  error?: string;
+  message?: string;
+  account?: any;
+  record?: any;
+  accounts?: any[];
+  status?: any;
+  [key: string]: any;
+}
+
+function bankRpcError(result: BankRpcResponse | null, fallback: string) {
+  if (!result) return fallback;
+
+  if (result.error) {
+    const messages: Record<string, string> = {
+      INVALID_SESSION: 'Your session has expired. Please sign in again.',
+      UNAUTHORIZED_ADMIN_ACCESS:
+        'Your account is not authorised to perform this action.',
+      UNAUTHORIZED_USER_ACCESS:
+        'Your account is not authorised to perform this action.',
+      ACCOUNT_NOT_FOUND: 'The bank account record could not be found.',
+      BANK_ACCOUNT_NOT_FOUND: 'The bank account record could not be found.',
+      INVALID_ACTION: 'The selected verification action is invalid.',
+      REJECTION_REASON_REQUIRED:
+        'A rejection reason is required.',
+    };
+
+    return messages[result.error] ?? result.error;
+  }
+
+  if (result.success === false) {
+    return result.message ?? fallback;
+  }
+
+  return null;
+}
+
+function unwrapBankRecord(value: any): any {
+  if (!value) return null;
+  return value.account ?? value.record ?? value.status ?? value;
+}
+
+/** Get the signed-in employee's current bank-account status. */
+export async function fetchUserBankAccountStatus(): Promise<UserBankAccountStatus | null> {
+  const accessToken = await getValidAccessToken();
+
+  const { data, error } = await supabase.rpc(
+    'get_user_bank_account_status',
+    { p_access_token: accessToken },
+  );
+
+  if (error) throw new Error(error.message);
+
+  const result = data as BankRpcResponse | null;
+  const failure = bankRpcError(
+    result,
+    'Could not load your bank account details.',
+  );
+
+  if (failure) throw new Error(failure);
+
+  const record = unwrapBankRecord(result);
+
+  if (!record || record.exists === false || record.has_account === false) {
+    return null;
+  }
+
+  return {
+    id: record.id ?? null,
+    bank_name: record.bank_name ?? null,
+    account_holder_name: record.account_holder_name ?? null,
+    masked_account_number:
+      record.masked_account_number ??
+      record.account_number_masked ??
+      record.masked_account ??
+      null,
+    account_type: record.account_type ?? null,
+    branch_code: record.branch_code ?? null,
+    verification_status: record.verification_status ?? null,
+    rejection_reason: record.rejection_reason ?? null,
+    submitted_at: record.submitted_at ?? null,
+    verified_at: record.verified_at ?? null,
+  };
+}
+
+/** Upload a proof document to the private bank-verification bucket. */
+export async function uploadBankAccountProof(
+  file: {
+    uri: string;
+    name: string;
+    mimeType?: string | null;
+    size?: number | null;
+  },
+): Promise<{ path: string }> {
+  const accessToken = await getValidAccessToken();
+
+  const response = await fetch(file.uri);
+  if (!response.ok) {
+    throw new Error('Could not read the selected proof document.');
+  }
+
+  const blob = await response.blob();
+
+  if (!blob.size || blob.size > 5 * 1024 * 1024) {
+    throw new Error('The proof document must be no larger than 5 MB.');
+  }
+
+  const mimeType = file.mimeType || blob.type;
+
+  if (
+    !['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)
+  ) {
+    throw new Error('Only PDF, JPG and PNG files are accepted.');
+  }
+
+  const form = new FormData();
+  form.append('action', 'upload');
+  form.append('access_token', accessToken);
+  form.append(
+    'file',
+    blob,
+    file.name || `bank-proof.${mimeType === 'application/pdf' ? 'pdf' : 'jpg'}`,
+  );
+
+  const { data, error } = await supabase.functions.invoke(
+    'bank-account-proof',
+    { body: form },
+  );
+
+  if (error) throw new Error(error.message);
+
+  if (data?.success !== true || !data?.path) {
+    throw new Error(data?.error ?? 'Could not upload the proof document.');
+  }
+
+  return { path: data.path as string };
+}
+
+/** Submit new bank details. The database sets the record to pending. */
+export async function submitUserBankAccount(params: {
+  bankName: string;
+  accountHolderName: string;
+  accountNumber: string;
+  accountType: BankAccountType;
+  branchCode: string;
+  proofStoragePath: string;
+}): Promise<void> {
+  if (!params.bankName.trim()) throw new Error('Enter your bank name.');
+  if (!params.accountHolderName.trim()) {
+    throw new Error('Enter the account holder name.');
+  }
+  if (!params.accountNumber.trim()) {
+    throw new Error('Enter your account number.');
+  }
+  if (!params.branchCode.trim()) {
+    throw new Error('Enter your branch code.');
+  }
+  if (!params.proofStoragePath.trim()) {
+    throw new Error('Upload your proof of bank account.');
+  }
+
+  const accessToken = await getValidAccessToken();
+
+  const { data, error } = await supabase.rpc(
+    'submit_user_bank_account',
+    {
+      p_access_token: accessToken,
+      p_bank_name: params.bankName.trim(),
+      p_account_holder_name: params.accountHolderName.trim(),
+      p_account_number: params.accountNumber.trim(),
+      p_account_type: params.accountType,
+      p_branch_code: params.branchCode.trim(),
+      p_proof_storage_path: params.proofStoragePath,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  const result = data as BankRpcResponse | null;
+  const failure = bankRpcError(
+    result,
+    'Could not submit your bank account details.',
+  );
+
+  if (failure) throw new Error(failure);
+
+  if (result?.success !== true) {
+    throw new Error(
+      result?.message ?? 'The server did not confirm the submission.',
+    );
+  }
+}
+
+/** Load the admin-only bank account verification queue. */
+export async function fetchAdminBankAccountQueue(): Promise<
+  AdminBankAccountQueueItem[]
+> {
+  const accessToken = await getValidAccessToken();
+
+  const { data, error } = await supabase.rpc(
+    'get_admin_bank_account_review_queue',
+    { p_access_token: accessToken },
+  );
+
+  if (error) throw new Error(error.message);
+
+  const result = data as BankRpcResponse | null;
+  const failure = bankRpcError(
+    result,
+    'Could not load the bank account review queue.',
+  );
+
+  if (failure) throw new Error(failure);
+
+  const rows = Array.isArray(result?.accounts)
+    ? result.accounts
+    : Array.isArray(result?.records)
+      ? result.records
+      : Array.isArray(result?.queue)
+        ? result.queue
+        : Array.isArray(result)
+          ? result
+          : [];
+
+  return rows as AdminBankAccountQueueItem[];
+}
+
+/** Load an individual account. Only the admin RPC returns the full number. */
+export async function fetchAdminBankAccountDetail(
+  accountId: string,
+): Promise<AdminBankAccountDetail> {
+  const accessToken = await getValidAccessToken();
+
+  const { data, error } = await supabase.rpc(
+    'get_admin_bank_account_detail',
+    {
+      p_access_token: accessToken,
+      p_account_id: accountId,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  const result = data as BankRpcResponse | null;
+  const failure = bankRpcError(
+    result,
+    'Could not load the selected bank account.',
+  );
+
+  if (failure) throw new Error(failure);
+
+  const record = unwrapBankRecord(result);
+
+  if (!record?.id || !record?.account_number) {
+    throw new Error('The server returned incomplete bank account details.');
+  }
+
+  return record as AdminBankAccountDetail;
+}
+
+/** Request a 120-second signed link for an admin to view bank proof. */
+export async function getAdminBankAccountProof(
+  accountId: string,
+): Promise<string> {
+  const accessToken = await getValidAccessToken();
+
+  const { data, error } = await supabase.functions.invoke(
+    'bank-account-proof',
+    {
+      body: {
+        action: 'download',
+        access_token: accessToken,
+        account_id: accountId,
+      },
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  if (data?.success !== true || !data?.signed_url) {
+    throw new Error(data?.error ?? 'Could not open the proof document.');
+  }
+
+  return data.signed_url as string;
+}
+
+/** Admin-only approve/reject action. */
+export async function reviewUserBankAccount(params: {
+  accountId: string;
+  action: 'approve' | 'reject';
+  rejectionReason?: string;
+}): Promise<void> {
+  if (!params.accountId) {
+    throw new Error('Select a bank account to review.');
+  }
+
+  if (
+    params.action === 'reject' &&
+    !params.rejectionReason?.trim()
+  ) {
+    throw new Error('A rejection reason is required.');
+  }
+
+  const accessToken = await getValidAccessToken();
+
+  const { data, error } = await supabase.rpc(
+    'review_user_bank_account',
+    {
+      p_access_token: accessToken,
+      p_account_id: params.accountId,
+      p_action: params.action,
+      p_rejection_reason:
+        params.action === 'reject'
+          ? params.rejectionReason!.trim()
+          : null,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  const result = data as BankRpcResponse | null;
+  const failure = bankRpcError(
+    result,
+    'Could not save the bank account verification decision.',
+  );
+
+  if (failure) throw new Error(failure);
+
+  if (result?.success !== true) {
+    throw new Error(
+      result?.message ?? 'The server did not confirm the decision.',
+    );
+  }
+}

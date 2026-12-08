@@ -1,3 +1,6 @@
 # Merge this entry into the existing supabase/config.toml.
 [functions.employer-payroll-proof]
 verify_jwt = false
+
+[functions.bank-account-proof]
+verify_jwt = false

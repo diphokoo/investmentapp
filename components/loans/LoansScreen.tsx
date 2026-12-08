@@ -9,13 +9,14 @@ import ConsentSection, { ConsentData } from './ConsentSection';
 import LoanCalculator, { LoanDetails } from './LoanCalculator';
 import FICAUploadScreen from './FICAUploadScreen';
 import SubmitApplication from './SubmitApplication';
+import BankAccountScreen from '../settings/BankAccountScreen';
 import { StagedDocument } from '@/lib/supabase';
 
-type Step = 1 | 2 | 3 | 4 | 5 | 6;
+type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 interface Props { onNavChange?: (tab: NavTab) => void }
 
-const STEP_LABELS = ['Calculator', 'Employer', 'Details', 'Documents', 'Consent', 'Submit'];
+const STEP_LABELS = ['Calculator', 'Employer', 'Details', 'Documents', 'Bank Account', 'Consent', 'Submit'];
 
 export default function LoansScreen({ onNavChange }: Props) {
   const [step,            setStep]            = useState<Step>(1);
@@ -54,7 +55,7 @@ export default function LoansScreen({ onNavChange }: Props) {
         <View style={styles.header}>
           <View>
             <Text style={styles.headerTitle}>Loan Application</Text>
-            <Text style={styles.headerSub}>Step {step} of 6 — {STEP_LABELS[step - 1]}</Text>
+            <Text style={styles.headerSub}>Step {step} of 7 — {STEP_LABELS[step - 1]}</Text>
           </View>
           <Ionicons name="cash-outline" size={26} color="#16a34a" />
         </View>
@@ -112,21 +113,28 @@ export default function LoansScreen({ onNavChange }: Props) {
           )}
 
           {step === 5 && (
-            <ConsentSection
-              initialData={consentData ?? undefined}
-              onNext={data => { setConsentData(data); setStep(6); }}
+            <BankAccountScreen
               onBack={() => setStep(4)}
+              onNext={() => setStep(6)}
             />
           )}
 
-          {step === 6 && company && loanDetails && employeeDetails && consentData && (
+          {step === 6 && (
+            <ConsentSection
+              initialData={consentData ?? undefined}
+              onNext={data => { setConsentData(data); setStep(7); }}
+              onBack={() => setStep(5)}
+            />
+          )}
+
+          {step === 7 && company && loanDetails && employeeDetails && consentData && (
             <SubmitApplication
               company={company}
               loanDetails={loanDetails}
               employeeDetails={employeeDetails}
               consentData={consentData}
               stagedDocs={stagedDocs}
-              onBack={() => setStep(5)}
+              onBack={() => setStep(6)}
               onDone={handleDone}
             />
           )}

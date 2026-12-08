@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import AdminBankVerificationScreen from './AdminBankVerificationScreen';
 import { useAuth } from '../../lib/auth-context';
 import {
   AdminCustomer,
@@ -30,7 +31,7 @@ import {
 } from '../../lib/supabase';
 import AnalyticsCard from '../shared/AnalyticsCard';
 
-type AdminTab = 'dashboard' | 'clients' | 'review';
+type AdminTab = 'dashboard' | 'clients' | 'review' | 'bank-accounts';
 type LoanStatus = 'All' | 'Pending' | 'Approved' | 'Rejected' | 'Paid';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
@@ -75,6 +76,7 @@ export default function AdminScreen({ onClose }: Props) {
   const [approvedAmountInput, setApprovedAmountInput] = useState('');
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [adminNotesInput, setAdminNotesInput] = useState('');
+  const [showBankVerification, setShowBankVerification] = useState(false);
   const [pendingReviewAction, setPendingReviewAction] = useState<'approve' | 'reject' | 'flag' | null>(null);
 
 
@@ -343,6 +345,7 @@ export default function AdminScreen({ onClose }: Props) {
             { key: 'dashboard', label: 'Dashboard', icon: 'grid-outline' },
             { key: 'clients', label: 'Clients', icon: 'people-outline' },
             { key: 'review', label: 'Review', icon: 'clipboard-outline' },
+            { key: 'bank-accounts', label: 'Bank Accounts', icon: 'card-outline' },
           ] as { key: AdminTab; label: string; icon: string }[]).map(tab => (
             <TouchableOpacity
               key={tab.key}
@@ -350,7 +353,12 @@ export default function AdminScreen({ onClose }: Props) {
                 styles.adminTab,
                 activeTab === tab.key && styles.adminTabActive,
               ]}
-              onPress={() => setActiveTab(tab.key)}
+              onPress={() => {
+              setActiveTab(tab.key);
+              if (tab.key === 'bank-accounts') {
+                setShowBankVerification(true);
+              }
+            }}
             >
               <Ionicons
                 name={tab.icon as any}
@@ -892,6 +900,25 @@ export default function AdminScreen({ onClose }: Props) {
         )}
 
       </ScrollView>
+
+      <Modal
+        visible={showBankVerification}
+        animationType="slide"
+        onRequestClose={() => { setShowBankVerification(false); setActiveTab('dashboard'); }}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#f0f4f8' }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, paddingVertical: 8 }}>
+            <TouchableOpacity
+              onPress={() => { setShowBankVerification(false); setActiveTab('dashboard'); }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+            >
+              <Ionicons name="close-circle-outline" size={20} color="#64748b" />
+              <Text style={{ color: '#64748b', fontWeight: '600' }}>Close</Text>
+            </TouchableOpacity>
+          </View>
+          <AdminBankVerificationScreen />
+        </SafeAreaView>
+      </Modal>
 
       <Modal
         visible={pendingReviewAction !== null}
