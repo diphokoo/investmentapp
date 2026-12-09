@@ -1204,6 +1204,7 @@ export async function submitLoanApplication(params: {
   signature: string;
   consents: ConsentRecord[];
   stagedDocs: StagedDocument[];
+  bankAccount: StagedLoanBankAccount;
   onProgress?: (msg: string) => void;
 }): Promise<{ loanId: string; loanReference: string }> {
   const employeeNumber = params.employeeNumber.trim();
@@ -1236,6 +1237,45 @@ export async function submitLoanApplication(params: {
   const uploadedPaths: string[] = [];
 
   try {
+    // Bank details are staged in the application UI and only persisted when
+    // the user confirms the final loan submission.
+    params.onProgress?.('Checking bank account…');
+
+    if (params.bankAccount.mode === 'existing') {
+      const currentBankAccount = await fetchUserBankAccountStatus();
+      if (
+        !currentBankAccount?.id ||
+        currentBankAccount.id !== params.bankAccount.accountId ||
+        !['pending', 'verified'].includes(currentBankAccount.verification_status ?? '')
+      ) {
+        throw new Error(
+          'Your selected bank account is no longer available. Please go back and review your bank details.',
+        );
+      }
+    } else {
+      params.onProgress?.('Submitting bank account details…');
+      const proofUpload = await uploadBankAccountProof(params.bankAccount.proof);
+
+      await submitUserBankAccount({
+        bankName: params.bankAccount.bankName,
+        accountHolderName: params.bankAccount.accountHolderName,
+        accountNumber: params.bankAccount.accountNumber,
+        accountType: params.bankAccount.accountType,
+        branchCode: params.bankAccount.branchCode,
+        proofStoragePath: proofUpload.path,
+      });
+
+      const submittedBankAccount = await fetchUserBankAccountStatus();
+      if (
+        !submittedBankAccount?.id ||
+        !['pending', 'verified'].includes(submittedBankAccount.verification_status ?? '')
+      ) {
+        throw new Error(
+          'Your bank details were submitted but could not be confirmed. Please contact support before trying again.',
+        );
+      }
+    }
+
     params.onProgress?.('Uploading documents…');
 
     for (const doc of params.stagedDocs) {
@@ -1405,6 +1445,32 @@ export async function uploadDocument(params: {
 
 export type BankAccountType = 'cheque' | 'current' | 'savings';
 export type BankVerificationStatus = 'pending' | 'verified' | 'rejected';
+
+export type StagedLoanBankAccount =
+  | {
+      mode: 'existing';
+      accountId: string;
+      verificationStatus: 'pending' | 'verified';
+      bankName: string;
+      accountHolderName: string;
+      maskedAccountNumber: string;
+      accountType: BankAccountType;
+      branchCode: string;
+    }
+  | {
+      mode: 'new';
+      bankName: string;
+      accountHolderName: string;
+      accountNumber: string;
+      accountType: BankAccountType;
+      branchCode: string;
+      proof: {
+        uri: string;
+        name: string;
+        mimeType?: string | null;
+        size?: number | null;
+      };
+    };
 
 export interface UserBankAccountStatus {
   id: string | null;

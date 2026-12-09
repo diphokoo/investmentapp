@@ -1,6 +1,7 @@
 
 import { useAuth } from '@/lib/auth-context';
-import { StagedDocument, submitLoanApplication } from '@/lib/supabase';
+import { submitLoanApplication } from '@/lib/supabase';
+import type { StagedDocument, StagedLoanBankAccount } from '@/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
@@ -23,6 +24,7 @@ interface Props {
   employeeDetails: EmployeeDetails;
   consentData: ConsentData;
   stagedDocs: StagedDocument[];
+  bankAccount: StagedLoanBankAccount;
   onBack: () => void;
   onDone: () => void;
 }
@@ -46,6 +48,7 @@ export default function SubmitApplication({
   employeeDetails,
   consentData,
   stagedDocs,
+  bankAccount,
   onBack,
   onDone,
 }: Props) {
@@ -88,6 +91,7 @@ export default function SubmitApplication({
         signature: consentData.signature,
         consents: consentData.consents,
         stagedDocs,
+        bankAccount,
 
         onProgress: setProgress,
       });
@@ -207,6 +211,35 @@ export default function SubmitApplication({
             <Text style={styles.detailValue}>{row.value}</Text>
           </View>
         ))}
+      </View>
+
+      {/* Bank account summary */}
+      <View style={styles.detailsCard}>
+        <Text style={styles.detailsTitle}>Bank Account for Disbursement</Text>
+        <View style={styles.detailRow}>
+          <Text style={styles.detailLabel}>Bank</Text>
+          <Text style={styles.detailValue}>{bankAccount.bankName}</Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Text style={styles.detailLabel}>Account holder</Text>
+          <Text style={styles.detailValue}>{bankAccount.accountHolderName}</Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Text style={styles.detailLabel}>Account number</Text>
+          <Text style={styles.detailValue}>
+            {bankAccount.mode === 'existing'
+              ? bankAccount.maskedAccountNumber
+              : `••••${bankAccount.accountNumber.slice(-4)}`}
+          </Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Text style={styles.detailLabel}>Verification status</Text>
+          <Text style={styles.detailValue}>
+            {bankAccount.mode === 'existing'
+              ? bankAccount.verificationStatus === 'verified' ? 'Verified' : 'Pending review'
+              : 'Will be submitted for verification'}
+          </Text>
+        </View>
       </View>
 
       {/* Documents summary */}

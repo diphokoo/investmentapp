@@ -10,7 +10,7 @@ import LoanCalculator, { LoanDetails } from './LoanCalculator';
 import FICAUploadScreen from './FICAUploadScreen';
 import SubmitApplication from './SubmitApplication';
 import BankAccountScreen from '../settings/BankAccountScreen';
-import { StagedDocument } from '@/lib/supabase';
+import type { StagedDocument, StagedLoanBankAccount } from '@/lib/supabase';
 
 type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -28,6 +28,7 @@ export default function LoansScreen({ onNavChange }: Props) {
   const [company,         setCompany]         = useState<Company | null>(null);
   const [employeeDetails, setEmployeeDetails] = useState<EmployeeDetails | null>(null);
   const [stagedDocs,      setStagedDocs]      = useState<StagedDocument[]>([]);
+  const [stagedBankAccount, setStagedBankAccount] = useState<StagedLoanBankAccount | null>(null);
   const [consentData,     setConsentData]     = useState<ConsentData | null>(null);
 
   const handleNav = (tab: NavTab) => {
@@ -42,6 +43,7 @@ export default function LoansScreen({ onNavChange }: Props) {
     setCompany(null);
     setEmployeeDetails(null);
     setStagedDocs([]);
+    setStagedBankAccount(null);
     setConsentData(null);
     setSearch('');
     handleNav('history');
@@ -115,7 +117,7 @@ export default function LoansScreen({ onNavChange }: Props) {
           {step === 5 && (
             <BankAccountScreen
               onBack={() => setStep(4)}
-              onNext={() => setStep(6)}
+              onNext={bankAccount => { setStagedBankAccount(bankAccount); setStep(6); }}
             />
           )}
 
@@ -127,13 +129,14 @@ export default function LoansScreen({ onNavChange }: Props) {
             />
           )}
 
-          {step === 7 && company && loanDetails && employeeDetails && consentData && (
+          {step === 7 && company && loanDetails && employeeDetails && consentData && stagedBankAccount && (
             <SubmitApplication
               company={company}
               loanDetails={loanDetails}
               employeeDetails={employeeDetails}
               consentData={consentData}
               stagedDocs={stagedDocs}
+              bankAccount={stagedBankAccount}
               onBack={() => setStep(6)}
               onDone={handleDone}
             />
