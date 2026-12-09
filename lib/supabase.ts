@@ -1237,25 +1237,13 @@ export async function submitLoanApplication(params: {
   const uploadedPaths: string[] = [];
 
   try {
-    // Bank details are staged in the application UI and only persisted when
-    // the user confirms the final loan submission.
-    params.onProgress?.('Checking bank account…');
-
-    if (params.bankAccount.mode === 'existing') {
-      const currentBankAccount = await fetchUserBankAccountStatus();
-      if (
-        !currentBankAccount?.id ||
-        currentBankAccount.id !== params.bankAccount.accountId ||
-        !['pending', 'verified'].includes(currentBankAccount.verification_status ?? '')
-      ) {
-        throw new Error(
-          'Your selected bank account is no longer available. Please go back and review your bank details.',
-        );
-      }
-    } else {
-      params.onProgress?.('Submitting bank account details…');
+    // Step 1: If new bank details were staged, upload proof and submit to DB.
+    // This must succeed before FICA docs are uploaded.
+    if (params.bankAccount.mode === 'new') {
+      params.onProgress?.('Uploading bank account proof…');
       const proofUpload = await uploadBankAccountProof(params.bankAccount.proof);
 
+      params.onProgress?.('Submitting bank account details…');
       await submitUserBankAccount({
         bankName: params.bankAccount.bankName,
         accountHolderName: params.bankAccount.accountHolderName,
@@ -1264,16 +1252,6 @@ export async function submitLoanApplication(params: {
         branchCode: params.bankAccount.branchCode,
         proofStoragePath: proofUpload.path,
       });
-
-      const submittedBankAccount = await fetchUserBankAccountStatus();
-      if (
-        !submittedBankAccount?.id ||
-        !['pending', 'verified'].includes(submittedBankAccount.verification_status ?? '')
-      ) {
-        throw new Error(
-          'Your bank details were submitted but could not be confirmed. Please contact support before trying again.',
-        );
-      }
     }
 
     params.onProgress?.('Uploading documents…');
