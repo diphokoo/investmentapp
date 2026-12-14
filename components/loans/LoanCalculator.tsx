@@ -23,13 +23,24 @@ export interface LoanDetails {
   totalCostOfCredit: number;
   isGreenLoan: boolean;
   greenDocuments: string[];
+  purpose: string;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const MIN_LOAN = 500;
 const MAX_LOAN = 10_000;
 const MAX_DAYS = 60;
+const MIN_DAYS = 3;
 const MONTHLY_SERVICE_FEE = 60;
+
+const PURPOSES = [
+  'Medical Emergency',
+  'Education',
+  'Home Repair',
+  'Groceries',
+  'Transport',
+  'Other',
+] as const;
 const INSURANCE_RATE = 0.005; // 0.5% of principal
 
 function getRate(amount: number, isGreen: boolean): number {
@@ -221,9 +232,11 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
 
   const { today, todayStr, maxDateStr } = getDateRange();
 
-  const [amount, setAmount] = useState('2000');
-  // Default selection is today — the minimum allowed date.
-  const [repayDate, setRepayDate] = useState(todayStr);
+  const minRepayStr = toDateString(new Date(today.getFullYear(), today.getMonth(), today.getDate() + MIN_DAYS));
+
+  const [amount, setAmount]   = useState('2000');
+  const [purpose, setPurpose] = useState('');
+  const [repayDate, setRepayDate] = useState(minRepayStr);
   const [isGreen, setIsGreen] = useState(false);
   const [greenDocs, setGreenDocs] = useState<string[]>([]);
   const [greenDocError, setGreenDocError] = useState(false);
@@ -243,9 +256,8 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
   const totalCost = parseFloat((amt + interest + initiationFee + totalServiceFee + insurance).toFixed(2));
 
   const amtError = amt > 0 && (amt < MIN_LOAN || amt > MAX_LOAN);
-  // days === 0 means today is selected — that is valid (same-day repayment).
-  const dateError = days < 0 || days > MAX_DAYS;
-  const isValid = amt >= MIN_LOAN && amt <= MAX_LOAN && days >= 0 && days <= MAX_DAYS;
+  const dateError = days < MIN_DAYS || days > MAX_DAYS;
+  const isValid = amt >= MIN_LOAN && amt <= MAX_LOAN && days >= MIN_DAYS && days <= MAX_DAYS && !!purpose;
 
   // Clear docs and error when Green Loan is toggled off
   const handleGreenToggle = () => {
@@ -284,11 +296,12 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
       totalRepayment: totalCost,
       interest,
       serviceFee: totalServiceFee,
-      dueDate: formatDisplay(repayDate),
+      dueDate: repayDate,
       initiationFee,
       totalCostOfCredit: totalCost,
       isGreenLoan: isGreen,
       greenDocuments: greenDocs,
+      purpose,
     });
   };
 
@@ -337,6 +350,21 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
           ) : (
             <Text style={s.hintText}>R {MIN_LOAN.toLocaleString()} – R {MAX_LOAN.toLocaleString()}</Text>
           )}
+
+          <Text style={[s.fieldLabel, { marginTop: 4 }]}>Loan Purpose</Text>
+          <View style={s.purposeGrid}>
+            {PURPOSES.map(p => (
+              <TouchableOpacity
+                key={p}
+                style={[s.purposeChip, purpose === p && s.purposeChipActive]}
+                onPress={() => setPurpose(p)}
+                activeOpacity={0.7}
+              >
+                <Text style={[s.purposeText, purpose === p && s.purposeTextActive]}>{p}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {!purpose && <Text style={s.hintText}>Select a purpose to continue</Text>}
 
           {/* Green Loan Toggle */}
           <View style={s.greenRow}>
@@ -428,16 +456,14 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
             <Ionicons name="chevron-down" size={16} color="#94a3b8" />
           </TouchableOpacity>
 
-          {dateError && <Text style={s.errText}>Date must be today or within {MAX_DAYS} days from today</Text>}
+          {dateError && <Text style={s.errText}>Date must be {MIN_DAYS}–{MAX_DAYS} days from today</Text>}
 
           <View style={s.durationChip}>
             <Ionicons name="time-outline" size={14} color="#16a34a" />
             <Text style={s.durationText}>
-              {days === 0
-                ? 'Repayment due today'
-                : days > 0
-                  ? `${days} day${days !== 1 ? 's' : ''} until repayment`
-                  : 'Select a valid date'}
+              {days >= MIN_DAYS
+                ? `${days} day${days !== 1 ? 's' : ''} until repayment`
+                : `Minimum ${MIN_DAYS} days from today`}
             </Text>
           </View>
         </View>
@@ -470,7 +496,7 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
           <View style={s.summaryGrid}>
             {[
               { label: 'Loan Amount',   value: fmt(amt) },
-              { label: 'Repayment Date', value: formatDisplay(repayDate) },
+              { label: 'Repayment Date', value: formatDisplay(repayDate) }, // display only
               { label: 'Duration',      value: `${days} days` },
               { label: 'Interest Rate', value: `${rate}%${isGreen ? ' 🌿' : ''}` },
             ].map(r => (
@@ -516,11 +542,11 @@ export default function LoanCalculator({ onNext, onBack }: Props) {
               </TouchableOpacity>
             </View>
             <Text style={s.modalSub}>
-              {formatDisplay(todayStr)} — {formatDisplay(maxDateStr)}
+              {formatDisplay(minRepayStr)} — {formatDisplay(maxDateStr)}
             </Text>
             <Calendar
               selected={repayDate}
-              minDate={todayStr}
+              minDate={minRepayStr}
               maxDate={maxDateStr}
               onSelect={setRepayDate}
               onClose={() => setShowCalendar(false)}
@@ -563,6 +589,14 @@ const s = StyleSheet.create({
   input: { flex: 1, fontSize: 20, fontWeight: '800', color: '#0f172a' },
   hintText: { fontSize: 11, color: '#94a3b8' },
   errText: { fontSize: 11, color: '#dc2626', fontWeight: '600' },
+  purposeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  purposeChip: {
+    paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20,
+    borderWidth: 1.5, borderColor: '#e2e8f0', backgroundColor: '#f8fafc',
+  },
+  purposeChipActive: { backgroundColor: '#f0fdf4', borderColor: '#16a34a' },
+  purposeText: { fontSize: 13, fontWeight: '600', color: '#64748b' },
+  purposeTextActive: { color: '#16a34a' },
 
   // Green toggle
   greenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 4 },

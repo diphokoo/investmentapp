@@ -3,17 +3,22 @@ import AdminScreen from '@/components/admin/AdminScreen';
 import AuthScreen from '@/components/auth/AuthScreen';
 import { NavTab } from '@/components/dashboard/BottomNav';
 import DashboardScreen from '@/components/dashboard/DashboardScreen';
+import EmployerDashboardScreen from '@/components/employer/EmployerDashboardScreen';
 import LoansScreen from '@/components/loans/LoansScreen';
 import SettingsScreen from '@/components/settings/SettingsScreen';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
-type Screen = 'auth' | 'admin' | NavTab;
+type Screen = 'auth' | 'admin' | 'employer' | NavTab;
 
 function hasAdminAccess(role?: string | null): boolean {
   const normalizedRole = role?.toLowerCase();
   return normalizedRole === 'admin' || normalizedRole === 'super_admin';
+}
+
+function hasEmployerAccess(role?: string | null): boolean {
+  return role?.toLowerCase() === 'employer';
 }
 
 function AppContent() {
@@ -35,7 +40,9 @@ function AppContent() {
       return;
     }
 
-    setScreen(hasAdminAccess(user.role) ? 'admin' : 'history');
+    if (hasAdminAccess(user.role)) setScreen('admin');
+    else if (hasEmployerAccess(user.role)) setScreen('employer');
+    else setScreen('history');
   }, [authLoading, user?.id, user?.role]);
 
   if (splash || authLoading) {
@@ -64,11 +71,13 @@ function AppContent() {
   }
 
   if (screen === 'admin') {
-    if (!hasAdminAccess(user.role)) {
-      return <AuthScreen />;
-    }
-
+    if (!hasAdminAccess(user.role)) return <AuthScreen />;
     return <AdminScreen onClose={() => setScreen('history')} />;
+  }
+
+  if (screen === 'employer') {
+    if (!hasEmployerAccess(user.role)) return <AuthScreen />;
+    return <EmployerDashboardScreen onClose={() => setScreen('history')} />;
   }
 
   return (

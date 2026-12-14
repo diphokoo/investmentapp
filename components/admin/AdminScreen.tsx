@@ -23,14 +23,17 @@ import {
   AdminDashboardStats,
   AdminLoanReviewFilter,
   AdminReviewApplication,
+  AdminReviewDocument,
+  AdminReviewConsent,
   fetchAdminCustomers,
   fetchAdminDashboardStats,
   fetchAdminLoanReviewQueue,
   reviewAdminLoan,
 } from '../../lib/supabase';
 import AnalyticsCard from '../shared/AnalyticsCard';
+import AdminBankVerificationScreen from './AdminBankVerificationScreen';
 
-type AdminTab = 'dashboard' | 'clients' | 'review';
+type AdminTab = 'dashboard' | 'clients' | 'review' | 'bank-accounts';
 type LoanStatus = 'All' | 'Pending' | 'Approved' | 'Rejected' | 'Paid';
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
@@ -149,7 +152,7 @@ export default function AdminScreen({ onClose }: Props) {
         const rows = await fetchAdminLoanReviewQueue(reviewFilter);
         if (mounted) {
           setReviewApplications(rows);
-          setSelectedApplication(current => current ? rows.find(row => row.id === current.id) ?? null : null);
+          setSelectedApplication(current => current ? rows.find((row: AdminReviewApplication) => row.id === current.id) ?? null : null);
         }
       } catch (error: any) {
         if (mounted) setReviewError(error?.message ?? 'Could not load loan applications.');
@@ -167,7 +170,7 @@ export default function AdminScreen({ onClose }: Props) {
     try {
       const rows = await fetchAdminLoanReviewQueue(reviewFilter);
       setReviewApplications(rows);
-      setSelectedApplication(current => current ? rows.find(row => row.id === current.id) ?? null : null);
+      setSelectedApplication(current => current ? rows.find((row: AdminReviewApplication) => row.id === current.id) ?? null : null);
     } catch (error: any) {
       setReviewError(error?.message ?? 'Could not refresh loan applications.');
     } finally {
@@ -340,9 +343,10 @@ export default function AdminScreen({ onClose }: Props) {
         {/* Admin Tabs */}
         <View style={styles.adminTabs}>
           {([
-            { key: 'dashboard', label: 'Dashboard', icon: 'grid-outline' },
-            { key: 'clients', label: 'Clients', icon: 'people-outline' },
-            { key: 'review', label: 'Review', icon: 'clipboard-outline' },
+            { key: 'dashboard',     label: 'Dashboard', icon: 'grid-outline' },
+            { key: 'clients',       label: 'Clients',   icon: 'people-outline' },
+            { key: 'review',        label: 'Review',    icon: 'clipboard-outline' },
+            { key: 'bank-accounts', label: 'Bank',      icon: 'card-outline' },
           ] as { key: AdminTab; label: string; icon: string }[]).map(tab => (
             <TouchableOpacity
               key={tab.key}
@@ -678,7 +682,7 @@ export default function AdminScreen({ onClose }: Props) {
                   .trim().split(' ')
                   .filter(Boolean)
                   .slice(0, 2)
-                  .map(part => part[0])
+                  .map((part: string) => part[0])
                   .join('')
                   .toUpperCase();
 
@@ -749,6 +753,13 @@ export default function AdminScreen({ onClose }: Props) {
                 );
               })}
             </View>
+          </View>
+        )}
+
+        {/* BANK VERIFICATION TAB */}
+        {activeTab === 'bank-accounts' && (
+          <View style={styles.section}>
+            <AdminBankVerificationScreen />
           </View>
         )}
 
@@ -855,7 +866,7 @@ export default function AdminScreen({ onClose }: Props) {
 
                   <View style={styles.reviewDivider} />
                   <Text style={styles.reviewSubTitle}>Documents ({app.documents?.length ?? 0})</Text>
-                  {app.documents?.length ? app.documents.map(doc => (
+                  {app.documents?.length ? app.documents.map((doc: AdminReviewDocument) => (
                     <View key={doc.id} style={styles.documentReviewRow}>
                       <View style={{ flex: 1 }}><Text style={styles.docName}>{doc.file_name || doc.document_type}</Text><Text style={styles.clientCompany}>{doc.document_type.replace(/_/g, ' ')} · {doc.status}</Text></View>
                       <TouchableOpacity onPress={() => { if (doc.file_url) Linking.openURL(doc.file_url).catch(() => Alert.alert('Unable to open document', 'The document link could not be opened.')); }}><Text style={styles.docView}>Open</Text></TouchableOpacity>
@@ -864,7 +875,7 @@ export default function AdminScreen({ onClose }: Props) {
 
                   <View style={styles.reviewDivider} />
                   <Text style={styles.reviewSubTitle}>Consents ({app.consents?.length ?? 0})</Text>
-                  {app.consents?.length ? app.consents.map(consent => (
+                  {app.consents?.length ? app.consents.map((consent: AdminReviewConsent) => (
                     <View key={consent.id} style={styles.consentReviewRow}>
                       <View style={{ flex: 1 }}><Text style={styles.docName}>{consent.consent_type.replace(/_/g, ' ')}</Text><Text style={styles.clientCompany}>Version {consent.consent_version} · {consent.accepted_at ? formatDate(consent.accepted_at) : 'No date'}</Text></View>
                       <Text style={[styles.consentSigned, { color: consent.accepted ? '#16a34a' : '#dc2626' }]}>{consent.accepted ? 'Accepted' : 'Not accepted'}</Text>

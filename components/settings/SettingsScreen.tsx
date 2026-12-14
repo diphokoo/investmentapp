@@ -7,6 +7,7 @@ import { Alert, Modal, ScrollView, StatusBar, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AdminScreen from '../admin/AdminScreen';
 import BottomNav, { NavTab } from '../dashboard/BottomNav';
+import BankAccountScreen from './BankAccountScreen';
 import AppearanceScreen from './AppearanceScreen';
 import HelpScreen from './HelpScreen';
 import KYCScreen from './KYCScreen';
@@ -16,7 +17,7 @@ import ProfileScreen from './ProfileScreen';
 import SettingsItem from './shared/SettingsItem';
 import ToggleRow from './shared/ToggleRow';
 
-type SubScreen = 'profile' | 'kyc' | 'notifications' | 'language' | 'appearance' | 'help' | null;
+type SubScreen = 'profile' | 'kyc' | 'bank-account' | 'notifications' | 'language' | 'appearance' | 'help' | null;
 interface Props { onNavChange: (tab: NavTab) => void; onAdminPress?: () => void }
 
 const money = (amount: number) => `R${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -62,6 +63,7 @@ export default function SettingsScreen({ onNavChange }: Props) {
 
   if (subScreen === 'profile') return <ProfileScreen onBack={() => setSubScreen(null)} />;
   if (subScreen === 'kyc') return <KYCScreen onBack={() => setSubScreen(null)} />;
+  if (subScreen === 'bank-account') return <BankAccountScreen onBack={() => setSubScreen(null)} />;
   if (subScreen === 'notifications') return <NotificationsScreen onBack={() => setSubScreen(null)} />;
   if (subScreen === 'language') return <LanguageScreen onBack={() => setSubScreen(null)} />;
   if (subScreen === 'appearance') return <AppearanceScreen onBack={() => setSubScreen(null)} />;
@@ -109,6 +111,7 @@ export default function SettingsScreen({ onNavChange }: Props) {
           <Text style={styles.sectionLabel}>ACCOUNT</Text>
           <View style={styles.card}>
             <SettingsItem icon="person-outline" iconBg="#f0fdf4" iconColor="#16a34a" label="Profile Information" onPress={() => setSubScreen('profile')} />
+            <SettingsItem icon="card-outline" iconBg="#eff6ff" iconColor="#2563eb" label="Bank Account Details" value="Manage account" onPress={() => setSubScreen('bank-account')} />
             <SettingsItem icon="shield-checkmark-outline" iconBg="#f0fdf4" iconColor="#16a34a" label="KYC Verification"
               value={verified ? undefined : (user?.kyc_status || 'Pending')} badge={verified ? 'Verified' : undefined}
               onPress={() => setSubScreen('kyc')} hideBorder />

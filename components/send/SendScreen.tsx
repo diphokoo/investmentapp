@@ -15,7 +15,7 @@ const BANKS = ['ABSA', 'FNB', 'Standard Bank', 'Nedbank', 'Capitec', 'African Ba
 interface Props { onNavChange?: (tab: NavTab) => void }
 
 export default function SendScreen({ onNavChange }: Props) {
-  const [activeNav, setActiveNav] = useState<NavTab>('send');
+  const [activeNav, setActiveNav] = useState<NavTab>('history');
   const [transferType, setTransferType] = useState<TransferType>(null);
   const [showPIN, setShowPIN] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
